@@ -99,6 +99,9 @@ class ScheduleRefresher:
                     except ScheduleError as exc:
                         errors += 1
                         logger.warning("refresh %s неделя %s упала: %s", code, w, exc)
+                        # Прежние пары недели оставляем: иначе diff объявит их отменёнными.
+                        new_events.extend(
+                            e for e in old_events if w <= e.start.date() < w + timedelta(days=7))
 
                 if errors >= len(weeks):
                     result.failed_groups.append(code)

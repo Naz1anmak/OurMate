@@ -136,6 +136,30 @@ async def test_partial_failure_still_writes_what_we_have(isolated_data):
 
 @pytest.mark.asyncio
 @freeze_time("2026-05-26 09:00:00", tz_offset=3)
+@pytest.mark.parametrize("failed_week", [0, 1])
+async def test_failed_week_keeps_old_events_without_diff(isolated_data, failed_week):
+    """Неделя не загрузилась — её прежние пары остаются, в беседу не уходит ложная отмена."""
+    weeks = [FIXTURE_RAW, [{**FIXTURE_RAW[0], "__date": "2026-06-07"}], [], []]
+    client = AsyncMock()
+    refresher = ScheduleRefresher(
+        client=client, schedule_service=_stub_service(),
+        group_ids={"GRP_A": 99000}, weeks_ahead=3, lazy_ttl_min=60,
+    )
+    client.fetch_week = AsyncMock(side_effect=weeks)
+    await refresher.force_refresh("test")
+
+    partial = list(weeks)
+    partial[failed_week] = ScheduleError("сеть")
+    client.fetch_week = AsyncMock(side_effect=partial)
+    result = await refresher.force_refresh("test")
+
+    raw = json.loads((isolated_data / "GRP_A" / "schedule.json").read_text())
+    assert [e["start"][:10] for e in raw["events"]] == ["2026-05-26", "2026-06-07"]
+    assert not result.diff_message
+
+
+@pytest.mark.asyncio
+@freeze_time("2026-05-26 09:00:00", tz_offset=3)
 async def test_extra_folders_on_disk_are_ignored(isolated_data):
     """Источник правды для списка групп — env (self.group_ids), а не iterdir.
     Лишние подпапки на диске (logs, ручные, чужие группы) refresher не трогает."""
