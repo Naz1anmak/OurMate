@@ -11,6 +11,7 @@ from apscheduler.triggers.cron import CronTrigger
 from aiogram import Bot
 from aiogram.enums import ChatAction
 from aiogram.exceptions import (
+    TelegramAPIError,
     TelegramForbiddenError,
     TelegramBadRequest,
     TelegramRetryAfter,
@@ -25,6 +26,7 @@ from src.config.settings import (
     LAST_BIRTHDAY_GREETING_FILE,
     BIRTHDAY_PROBE_DELAY_SEC,
 )
+from src.bot.handlers.errors import notify_owner_error
 from src.bot.services.birthday_service import birthday_service
 from src.models.user import DmState
 from src.utils.date_utils import today_mmdd
@@ -84,6 +86,8 @@ class BirthdayScheduler:
         )
         self.last_greeting_file = Path(LAST_BIRTHDAY_GREETING_FILE)
         self._probe_delay = BIRTHDAY_PROBE_DELAY_SEC
+        # Стартовая и ежедневная проверки могут пересечься — без лока поздравят дважды.
+        self._greeting_lock = asyncio.Lock()
 
     def start(self):
         """
@@ -132,8 +136,13 @@ class BirthdayScheduler:
             todays_birthdays: Список всех именинников
             
         Returns:
-            bool: True, если поздравление было отправлено, False — если уже поздравляли сегодня
+            bool: True, если отправлено хотя бы одно поздравление
         """
+        async with self._greeting_lock:
+            return await self._greet_once_a_day(todays_birthdays)
+
+    async def _greet_once_a_day(self, todays_birthdays) -> bool:
+        """Тело _send_birthday_greeting, выполняется под локом."""
         today = today_mmdd(TIMEZONE)
         
         # Проверяем, не поздравляли ли уже сегодня
@@ -141,21 +150,32 @@ class BirthdayScheduler:
             return False  # Уже поздравили сегодня
         
         # Генерируем поздравления (только для взаимодействовавших)
-        try:
-            greetings, not_interacted = birthday_service.generate_birthday_messages(todays_birthdays)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Не удалось сгенерировать поздравление: %s", exc, exc_info=True)
-            return False
-        
-        if greetings:
-            for greeting in greetings:
-                await self.bot.send_message(
+        greetings, not_interacted, failed = await birthday_service.generate_birthday_messages(todays_birthdays)
+
+        sent = False
+        for user, greeting in greetings:
+            try:
+                await self._throttled_call(lambda: self.bot.send_message(
                     CHAT_ID,
                     greeting,
                     parse_mode="HTML",
                     disable_web_page_preview=True,
-                )
-            self._save_greeting_date(today)  # Сохраняем дату отправки
+                ))
+            except TelegramAPIError as exc:
+                failed.append((user, exc))
+                continue
+            if not sent:
+                # Сразу после первой отправки: рестарт посреди списка не должен поздравить повторно.
+                self._save_greeting_date(today)
+                sent = True
+
+        for user, exc in failed:
+            logger.warning("Не удалось поздравить %s: %s", _format_user(user), exc)
+            await notify_owner_error(
+                self.bot, exc, tg_id=user.user_id, username=user.username,
+                context="Поздравление с ДР не отправлено", extra=user.name)
+
+        if sent:
             return True
 
         if not_interacted:

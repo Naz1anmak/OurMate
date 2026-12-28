@@ -2,6 +2,8 @@
 Сервис для работы с днями рождения.
 Содержит логику для поиска именинников и генерации поздравлений.
 """
+import asyncio
+import logging
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
@@ -12,13 +14,19 @@ from src.utils.date_utils import (
     parse_day_month,
     format_next_birthday_date,
 )
+from src.utils.render_utils import render_html_with_code
 from src.utils.text_utils import load_birthdays, build_mention_list, save_birthdays
-from src.bot.services.llm_service import LLMService
+from src.bot.services.llm_service import LLMServiceError, send_birthday_request
 from src.config.settings import (
     PROMPT_TEMPLATE_BIRTHDAY_ACTIVE,
     PROMPT_TEMPLATE_BIRTHDAY_FORMER,
 )
 from src.core.emoji import E
+
+logger = logging.getLogger(__name__)
+
+# Паузы перед повторными попытками генерации; всего попыток на одну больше.
+GREETING_RETRY_DELAYS_SEC = (5, 30)
 
 class BirthdayService:
     """
@@ -87,48 +95,50 @@ class BirthdayService:
                 continue
         return same_birthday_users
 
-    def generate_birthday_messages(self, users: List[User]) -> tuple[List[str], List[User]]:
+    async def generate_birthday_messages(
+        self, users: List[User]
+    ) -> tuple[List[tuple[User, str]], List[User], List[tuple[User, Exception]]]:
         """
         Генерирует поздравления для пользователей, взаимодействовавших с ботом.
         Создаёт отдельное поздравление для каждого активного/отчисленного пользователя.
+        Сбой по одному имениннику не отменяет поздравления остальных.
         
         Returns:
-            tuple[List[str], List[User]]: (сообщения для отправки, пользователи без взаимодействия)
+            (поздравления, пользователи без взаимодействия, сбои генерации)
         """
-        if not users:
-            return [], []
-
-        # Разделяем на взаимодействовавших и не взаимодействовавших
         interacted = [u for u in users if u.is_active]
         not_interacted = [u for u in users if not u.is_active]
-
-        if not interacted:
-            return [], not_interacted
-
         active, former = self._split_by_status(interacted)
-        messages: List[str] = []
 
-        # Создаём отдельное поздравление для каждого активного пользователя
-        if active:
-            template = PROMPT_TEMPLATE_BIRTHDAY_ACTIVE
-            if template:
-                for user in active:
-                    prompt = template.format(mentions=user.name)
-                    msg = LLMService.send_birthday_request(prompt)
-                    if msg:
-                        messages.append(self._enrich_mentions(msg, [user]))
+        greetings: List[tuple[User, str]] = []
+        failed: List[tuple[User, Exception]] = []
+        for group, template in (
+            (active, PROMPT_TEMPLATE_BIRTHDAY_ACTIVE),
+            (former, PROMPT_TEMPLATE_BIRTHDAY_FORMER or PROMPT_TEMPLATE_BIRTHDAY_ACTIVE),
+        ):
+            if not template:
+                continue
+            for user in group:
+                try:
+                    text = await self._request_greeting(template.format(mentions=user.name))
+                except Exception as exc:  # noqa: BLE001
+                    failed.append((user, exc))
+                    continue
+                # Экранируем до подстановки упоминаний: «<3» от модели ломает parse_mode=HTML.
+                greetings.append((user, self._enrich_mentions(render_html_with_code(text), [user])))
 
-        # Создаём отдельное поздравление для каждого отчисленного пользователя
-        if former:
-            template = PROMPT_TEMPLATE_BIRTHDAY_FORMER or PROMPT_TEMPLATE_BIRTHDAY_ACTIVE
-            if template:
-                for user in former:
-                    prompt = template.format(mentions=user.name)
-                    msg = LLMService.send_birthday_request(prompt)
-                    if msg:
-                        messages.append(self._enrich_mentions(msg, [user]))
+        return greetings, not_interacted, failed
 
-        return messages, not_interacted
+    @staticmethod
+    async def _request_greeting(prompt: str) -> str:
+        """Запрос к LLM с повторами: день рождения раз в году, разовый сбой API не повод его пропустить."""
+        for delay in GREETING_RETRY_DELAYS_SEC:
+            try:
+                return await send_birthday_request(prompt)
+            except LLMServiceError as exc:
+                logger.warning("Поздравление не сгенерировано, повтор через %s с: %s", delay, exc)
+                await asyncio.sleep(delay)
+        return await send_birthday_request(prompt)
 
     @staticmethod
     def _enrich_mentions(text: str, users: List[User]) -> str:
