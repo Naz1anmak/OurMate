@@ -159,7 +159,7 @@ async def test_silent_tool_drops_prior_deferred():
         LLMReply(tool_calls=[_tool_call("update_reminder", {"reminder_id": 1}, tc_id="tc2")]),
     ])
     res = await run_tool_loop([{"role": "user", "content": "перенеси напоминание на 16:00"}],
-                              {}, registry=reg, llm_call=llm_call, max_tool_rounds=2)
+                              {}, registry=reg, llm_call=llm_call, max_extra_rounds=2)
     assert res.suppress_text is True
     assert res.deferred_messages == []     # список от list_reminders погашен, не дублируется
     assert res.called_tools == ["list_reminders", "update_reminder"]
@@ -232,7 +232,7 @@ async def test_silent_tool_does_not_hide_sibling_error():
         LLMReply(content="Не могу — переставлять может только автор списка или админ беседы."),
     ])
     res = await run_tool_loop([{"role": "user", "content": "пятое на первое"}],
-                              {}, registry=reg, llm_call=llm_call, max_tool_rounds=2)
+                              {}, registry=reg, llm_call=llm_call, max_extra_rounds=2)
     assert res.suppress_text is False
     assert "админ беседы" in res.text
     assert len(calls) == 2

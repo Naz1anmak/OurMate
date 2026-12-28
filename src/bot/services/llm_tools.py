@@ -70,10 +70,14 @@ async def run_tool_loop(
     *,
     registry: ToolRegistry,
     llm_call: Callable[..., Awaitable[LLMReply]],
-    max_tool_rounds: int = 1,
+    max_extra_rounds: int = 1,
     on_tool_start: Optional[Callable[[str], Awaitable[None]]] = None,
 ) -> ToolLoopResult:
-    """Гоняет tool use: вызов LLM → исполнение тулов → повторный вызов. Не знает про Telegram."""
+    """Гоняет tool use: вызов LLM → исполнение тулов → повторный вызов. Не знает про Telegram.
+
+    max_extra_rounds — сколько кругов с тулами разрешено сверх первого (например, чтобы модель
+    исправила аргументы). После них — финальный вызов без тулов.
+    """
     deferred: list[str] = []
     called: list[str] = []
     silent = False
@@ -154,7 +158,7 @@ async def run_tool_loop(
                                   context_note=context_note)
 
         rounds += 1
-        if rounds > max_tool_rounds:
+        if rounds > max_extra_rounds:
             reply = await llm_call(work, None)  # финал без тулов
             return ToolLoopResult(text=reply.content or "", deferred_messages=deferred,
                                   called_tools=called, suppress_text=silent and not failed)

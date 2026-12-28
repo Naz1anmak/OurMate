@@ -561,7 +561,7 @@ async def run_schedule_aware_response(
         try:
             result: ToolLoopResult = await run_tool_loop(
                 messages, tool_context, registry=registry, llm_call=llm_call,
-                max_tool_rounds=2, on_tool_start=on_tool_start)
+                max_extra_rounds=2, on_tool_start=on_tool_start)
         except LLMServiceError as exc:
             logger.warning("tool-flow LLM error: %s", exc)
             await renderer.finalize(ERROR_NOTICE_PLAIN)
