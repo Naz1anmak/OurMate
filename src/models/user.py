@@ -24,7 +24,8 @@ class User:
     dm_state — доступность для ЛС (владелец-писатель: пробер расписания).
     subscribed — согласие на поздравления (владелец: команды «отписаться»/«подписаться»).
     is_active — поздравляем ли: включено всем, кроме отписавшихся, заблокировавших бота
-    и удалённых аккаунтов. Поздравление идёт в беседу, поэтому диалог с ботом не нужен.
+    и удалённых аккаунтов. Без user_id не поздравляем: ни упомянуть, ни отписаться человек
+    не сможет. Поздравление идёт в беседу, поэтому диалог с ботом не нужен.
     """
     user_id: Optional[int]
     name: str
@@ -37,7 +38,11 @@ class User:
 
     @property
     def is_active(self) -> bool:
-        return self.subscribed and self.dm_state not in (DmState.BLOCKED, DmState.DEACTIVATED)
+        return (
+            self.user_id is not None
+            and self.subscribed
+            and self.dm_state not in (DmState.BLOCKED, DmState.DEACTIVATED)
+        )
 
     def get_first_name(self) -> str:
         """Возвращает первое слово из полного имени."""

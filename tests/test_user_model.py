@@ -13,6 +13,8 @@ def test_defaults_for_minimal_entry():
     u = User.from_dict(_base())
     assert u.dm_state == DmState.UNKNOWN
     assert u.subscribed is True
+    assert u.is_active is False  # без user_id не поздравляем
+    u.user_id = 10
     assert u.is_active is True  # поздравления включены по умолчанию
 
 
@@ -24,7 +26,7 @@ def test_defaults_for_minimal_entry():
     (DmState.DEACTIVATED, False),
 ])
 def test_is_active_unless_refused(dm_state, expected):
-    u = User.from_dict(_base())
+    u = User.from_dict(_base(user_id=10))
     u.dm_state = dm_state
     assert u.is_active is expected
     u.subscribed = False
