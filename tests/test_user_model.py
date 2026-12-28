@@ -1,3 +1,5 @@
+import pytest
+
 from src.models.user import User, DmState
 
 
@@ -11,18 +13,21 @@ def test_defaults_for_minimal_entry():
     u = User.from_dict(_base())
     assert u.dm_state == DmState.UNKNOWN
     assert u.subscribed is True
-    assert u.is_active is False  # UNKNOWN != REACHABLE
+    assert u.is_active is True  # поздравления включены по умолчанию
 
 
-def test_is_active_requires_reachable_and_subscribed():
+@pytest.mark.parametrize("dm_state,expected", [
+    (DmState.UNKNOWN, True),
+    (DmState.REACHABLE, True),
+    (DmState.NEVER_STARTED, True),
+    (DmState.BLOCKED, False),
+    (DmState.DEACTIVATED, False),
+])
+def test_is_active_unless_refused(dm_state, expected):
     u = User.from_dict(_base())
-    u.dm_state = DmState.REACHABLE
-    u.subscribed = True
-    assert u.is_active is True
+    u.dm_state = dm_state
+    assert u.is_active is expected
     u.subscribed = False
-    assert u.is_active is False
-    u.subscribed = True
-    u.dm_state = DmState.BLOCKED
     assert u.is_active is False
 
 

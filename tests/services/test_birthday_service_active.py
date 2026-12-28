@@ -33,12 +33,13 @@ async def test_split_uses_is_active(llm):
     active = _active(1)
     blocked = _u(2, dm_state="blocked", subscribed=True)
     optout = _u(3, dm_state="reachable", subscribed=False)
+    never_started = _u(4, dm_state="never_started", subscribed=True)
 
-    greetings, not_interacted, failed = await BirthdayService().generate_birthday_messages(
-        [active, blocked, optout])
+    greetings, opted_out, failed = await BirthdayService().generate_birthday_messages(
+        [active, blocked, optout, never_started])
 
-    assert {u.user_id for u in not_interacted} == {2, 3}  # blocked и отписавшийся — не активны
-    assert [u.user_id for u, _ in greetings] == [1]  # только active получает поздравление
+    assert {u.user_id for u in opted_out} == {2, 3}  # blocked и отписавшийся — не активны
+    assert [u.user_id for u, _ in greetings] == [1, 4]  # диалог с ботом не обязателен
     assert failed == []
 
 

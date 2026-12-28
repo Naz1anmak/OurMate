@@ -22,8 +22,9 @@ class User:
     Модель пользователя с информацией о дне рождения.
 
     dm_state — доступность для ЛС (владелец-писатель: пробер расписания).
-    subscribed — намерение получать поздравления (владелец: хендлеры «отписаться»/сообщение).
-    is_active — производное: подписан И доступен.
+    subscribed — согласие на поздравления (владелец: команды «отписаться»/«подписаться»).
+    is_active — поздравляем ли: включено всем, кроме отписавшихся, заблокировавших бота
+    и удалённых аккаунтов. Поздравление идёт в беседу, поэтому диалог с ботом не нужен.
     """
     user_id: Optional[int]
     name: str
@@ -36,7 +37,7 @@ class User:
 
     @property
     def is_active(self) -> bool:
-        return self.subscribed and self.dm_state == DmState.REACHABLE
+        return self.subscribed and self.dm_state not in (DmState.BLOCKED, DmState.DEACTIVATED)
 
     def get_first_name(self) -> str:
         """Возвращает первое слово из полного имени."""
@@ -82,7 +83,7 @@ class User:
             subscribed = bool(data.get("subscribed", True))
         else:
             # Минимальная ручная запись {name, birthday} — флаги проставят
-            # пробер (dm_state) и взаимодействие пользователя (subscribed).
+            # пробер (dm_state) и команды подписки (subscribed).
             dm_state = DmState.UNKNOWN
             subscribed = True
 

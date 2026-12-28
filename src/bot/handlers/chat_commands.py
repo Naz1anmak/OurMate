@@ -45,7 +45,7 @@ async def handle_help_command(message: Message, normalized_text: str) -> bool:
         "• <code>списки</code> — общие списки/очереди (запись кнопкой, примечание реплаем)\n"
         "• <code>напоминания</code> — список активных напоминаний\n"
         "• <code>@all</code> — позвать всех из списка (в беседе, без упоминания бота)\n"
-        "• <code>отписаться</code> — отключить поздравления (в ЛС с ботом)\n"
+        "• <code>отписаться</code> / <code>подписаться</code> — отключить или включить поздравления (в ЛС с ботом)\n"
         "• <code>help</code> или <code>команды</code> — справка по командам\n\n"
         f"<i>{E.INFO} В беседе команды работают при упоминании бота или ответе на его сообщение.</i>\n"
         f"<i>{E.IDEA} В ЛС команды доступны владельцу и пользователям из списка группы.</i>\n"
@@ -63,35 +63,33 @@ async def handle_help_command(message: Message, normalized_text: str) -> bool:
         await message.answer(base_help, parse_mode="HTML")
     return True
 
-async def handle_unsubscribe_command(message: Message, normalized_text: str) -> bool:
-    if normalized_text != "отписаться":
+async def handle_subscription_command(message: Message, normalized_text: str) -> bool:
+    """«отписаться» / «подписаться» — единственные, кто меняет согласие на поздравления."""
+    if normalized_text not in ("отписаться", "подписаться"):
         return False
 
+    subscribe = normalized_text == "подписаться"
     user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-    logger.info(f"PM; От {user_login_log} ({message.from_user.full_name}): запрос 'отписаться'")
+    logger.info("PM; От %s (%s): запрос '%s'", user_login_log, message.from_user.full_name, normalized_text)
 
     user = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
-    if user:
-        if user.subscribed:
-            user.subscribed = False
-            logger.info(f"PM; От {user_login_log} ({message.from_user.full_name}): успешная отписка от поздравлений")
-            birthday_service.save_users()
-            success_text = (
-                f"{E.CHECK} Вы отписались от поздравлений.\n\n"
-                "Чтобы снова получать поздравления, напишите боту любое сообщение."
-            )
-            await message.answer(success_text, parse_mode="HTML")
-        else:
-            logger.info(f"PM; От {user_login_log} ({message.from_user.full_name}): повторная отписка от поздравлений")
-            info_text = (
-                f"{E.INFO_ALT} Вы и так не подписаны на поздравления.\n\n"
-                "Чтобы получать поздравления, напишите боту любое сообщение."
-            )
-            await message.answer(info_text, parse_mode="HTML")
+    if user is None:
+        logger.info("PM; Бот: пользователь %s не найден в списке пользователей", user_login_log or message.from_user.id)
+        await message.answer(f"{E.CROSS} Вы не найдены в списке пользователей.", parse_mode="HTML")
+        return True
+
+    changed = user.subscribed != subscribe
+    if changed:
+        user.subscribed = subscribe
+        birthday_service.save_users()
+
+    if subscribe:
+        head = f"{E.CHECK} Поздравления включены." if changed else f"{E.INFO_ALT} Поздравления и так включены."
+        hint = "Чтобы отключить, напишите <code>отписаться</code>."
     else:
-        logger.info(f"PM; Бот: пользователь {user_login_log or message.from_user.id} не найден в списке пользователей")
-        not_found_text = f"{E.CROSS} Вы не найдены в списке пользователей."
-        await message.answer(not_found_text, parse_mode="HTML")
+        head = f"{E.CHECK} Вы отписались от поздравлений." if changed else f"{E.INFO_ALT} Вы и так не подписаны на поздравления."
+        hint = "Чтобы включить снова, напишите <code>подписаться</code>."
+    await message.answer(f"{head}\n\n{hint}", parse_mode="HTML")
     return True
 
 async def handle_public_commands(message: Message, ctx: dict) -> bool:

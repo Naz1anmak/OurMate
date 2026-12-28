@@ -24,7 +24,7 @@ def is_public_command(text: str) -> bool:
 class Audience(Enum):
     """Кому адресована команда."""
     EVERYONE = auto()
-    UNSUBSCRIBE = auto()
+    SUBSCRIPTION = auto()
     PUBLIC = auto()
     GROUP_OR_OWNER = auto()
     GROUP_ONLY = auto()
@@ -75,8 +75,8 @@ def classify(normalized_text: str) -> Audience | None:
     """Командное слово → требуемая аудитория. None → это не команда (→ LLM)."""
     if normalized_text in ("help", "команды", "напоминания"):
         return Audience.EVERYONE
-    if normalized_text == "отписаться":
-        return Audience.UNSUBSCRIBE
+    if normalized_text in ("отписаться", "подписаться"):
+        return Audience.SUBSCRIPTION
     if normalized_text == "обнови расписание":
         return Audience.GROUP_OR_OWNER
     if is_public_command(normalized_text):
@@ -96,7 +96,7 @@ def resolve(audience: Audience, ctx: dict) -> Decision:
     if audience is Audience.OWNER:
         return _ALLOW if ctx["is_owner"] else Decision(False, DenialReason.OWNER_ONLY)
 
-    if audience is Audience.UNSUBSCRIBE:
+    if audience is Audience.SUBSCRIPTION:
         if ctx["is_group_chat"]:
             return Decision(False, DenialReason.PM_ONLY)
         if ctx["is_owner"] or ctx["is_whitelisted_private"]:

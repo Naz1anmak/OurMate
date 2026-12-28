@@ -30,12 +30,11 @@ async def cmd_start(message: types.Message):
     else:
         logger.info(f"FP; От {user_name}: /start")
     
-    # Отмечаем пользователя активировавшим бота, если он есть в списке
+    # Отмечаем пользователя доступным в ЛС, если он есть в списке
     from src.config.settings import OWNER_CHAT_ID
     user_record = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
-    if user_record and not (user_record.dm_state == DmState.REACHABLE and user_record.subscribed):
+    if user_record and user_record.dm_state != DmState.REACHABLE:
         user_record.dm_state = DmState.REACHABLE
-        user_record.subscribed = True
         birthday_service.save_users()
 
     # Уведомляем владельца о новом /start (кроме его собственного)
@@ -77,7 +76,7 @@ async def cmd_start(message: types.Message):
             "• <code>@all</code> — Позвать всех из списка (в беседе, без упоминания бота)\n"
             "• <code>списки</code> — Общие списки/очереди (запись кнопкой, примечание реплаем)\n\n"
             "<b>Управление подпиской:</b>\n"
-            "• <code>отписаться</code> — Отключить поздравления (в ЛС с ботом)\n\n"
+            "• <code>отписаться</code> / <code>подписаться</code> — Отключить или включить поздравления (в ЛС с ботом)\n\n"
             "<b>Обычный чат:</b>\n"
             "Просто напишите мне сообщение, и я отвечу с помощью нейросети."
         )
@@ -98,7 +97,7 @@ async def cmd_start(message: types.Message):
             "• <code>@all</code> — Позвать всех из списка (в беседе, без упоминания бота)\n"
             "• <code>списки</code> — Общие списки/очереди (запись кнопкой, примечание реплаем)\n\n"
             "<b>Управление подпиской:</b>\n"
-            "• <code>отписаться</code> — Отключить поздравления\n\n"
+            "• <code>отписаться</code> / <code>подписаться</code> — Отключить или включить поздравления\n\n"
             "<b>Справка:</b>\n"
             "• <code>help</code> или <code>команды</code>\n\n"
             f"<i>{E.INFO} В беседе нужно упомянуть бота или ответить на его сообщение.</i>\n\n"

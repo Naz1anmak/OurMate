@@ -129,8 +129,7 @@ class BirthdayScheduler:
     
     async def _send_birthday_greeting(self, todays_birthdays) -> bool:
         """
-        Отправляет поздравление для пользователей, взаимодействовавших с ботом.
-        Пользователей без взаимодействия игнорирует.
+        Отправляет поздравления в беседу всем, кто от них не отказался.
         
         Args:
             todays_birthdays: Список всех именинников
@@ -149,8 +148,8 @@ class BirthdayScheduler:
         if self._get_last_greeting_date() == today:
             return False  # Уже поздравили сегодня
         
-        # Генерируем поздравления (только для взаимодействовавших)
-        greetings, not_interacted, failed = await birthday_service.generate_birthday_messages(todays_birthdays)
+        # Генерируем поздравления (только для не отказавшихся)
+        greetings, opted_out, failed = await birthday_service.generate_birthday_messages(todays_birthdays)
 
         sent = False
         for user, greeting in greetings:
@@ -178,10 +177,10 @@ class BirthdayScheduler:
         if sent:
             return True
 
-        if not_interacted:
+        if opted_out:
             logger.info(
-                "Пропущены поздравления. Не активировали бота: %s",
-                len(not_interacted),
+                "Пропущены поздравления. Отказались: %s",
+                len(opted_out),
             )
         return False
     
@@ -376,7 +375,7 @@ class BirthdayScheduler:
         """
         Ежедневная проверка: если сегодня есть ДР — поздравить в беседе.
         После проверки отправляем владельцу уведомление о следующем ДР независимо от того,
-        было ли поздравление (чтобы помнить о ближайшей дате даже без активации пользователей).
+        было ли поздравление (чтобы помнить о ближайшей дате даже если именинник отказался от поздравлений).
         """
         await self._refresh_usernames()
         await self._refresh_access_flags()

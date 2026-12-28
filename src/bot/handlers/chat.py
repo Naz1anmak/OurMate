@@ -11,7 +11,7 @@ from src.models.user import DmState
 from src.bot.handlers.chat_context import build_command_context
 from src.bot.handlers.chat_commands import (
     handle_help_command,
-    handle_unsubscribe_command,
+    handle_subscription_command,
     handle_public_commands,
     handle_reminders_command,
     handle_lists_command,
@@ -43,16 +43,11 @@ async def on_mention_or_reply(message: Message):
     # Предварительно нормализуем текст (для ЛС-активации)
     normalized_text = message.text.lower().strip() if message.text else ""
 
-    # Отслеживаем взаимодействие с ботом в ЛС, кроме явной команды "отписаться"
+    # Написал в ЛС — значит, доступен. Подписку не трогаем: иначе любое сообщение отменяло бы отписку.
     if message.chat.type == "private" and message.from_user:
         user = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
-        if (
-            user
-            and normalized_text != "отписаться"
-            and not (user.dm_state == DmState.REACHABLE and user.subscribed)
-        ):
+        if user and user.dm_state != DmState.REACHABLE:
             user.dm_state = DmState.REACHABLE
-            user.subscribed = True
             birthday_service.save_users()
     
     # Инициализируем переменные бота в начале функции
@@ -97,8 +92,8 @@ async def on_mention_or_reply(message: Message):
                     await handle_reminders_command(message)
                 else:
                     await handle_help_command(message, ctx["normalized_text"])
-            elif audience is access.Audience.UNSUBSCRIBE:
-                await handle_unsubscribe_command(message, ctx["normalized_text"])
+            elif audience is access.Audience.SUBSCRIPTION:
+                await handle_subscription_command(message, ctx["normalized_text"])
             elif audience is access.Audience.OWNER:
                 await handle_owner_command(message)
             elif audience is access.Audience.GROUP_ONLY:

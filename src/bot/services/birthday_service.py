@@ -99,16 +99,16 @@ class BirthdayService:
         self, users: List[User]
     ) -> tuple[List[tuple[User, str]], List[User], List[tuple[User, Exception]]]:
         """
-        Генерирует поздравления для пользователей, взаимодействовавших с ботом.
+        Генерирует поздравления для всех, кто от них не отказался (User.is_active).
         Создаёт отдельное поздравление для каждого активного/отчисленного пользователя.
         Сбой по одному имениннику не отменяет поздравления остальных.
         
         Returns:
-            (поздравления, пользователи без взаимодействия, сбои генерации)
+            (поздравления, отказавшиеся, сбои генерации)
         """
-        interacted = [u for u in users if u.is_active]
-        not_interacted = [u for u in users if not u.is_active]
-        active, former = self._split_by_status(interacted)
+        recipients = [u for u in users if u.is_active]
+        opted_out = [u for u in users if not u.is_active]
+        active, former = self._split_by_status(recipients)
 
         greetings: List[tuple[User, str]] = []
         failed: List[tuple[User, Exception]] = []
@@ -127,7 +127,7 @@ class BirthdayService:
                 # Экранируем до подстановки упоминаний: «<3» от модели ломает parse_mode=HTML.
                 greetings.append((user, self._enrich_mentions(render_html_with_code(text), [user])))
 
-        return greetings, not_interacted, failed
+        return greetings, opted_out, failed
 
     @staticmethod
     async def _request_greeting(prompt: str) -> str:

@@ -26,7 +26,8 @@ def _ctx(*, is_owner=False, is_group_chat=False, is_group_main=False, is_whiteli
 @pytest.mark.parametrize("text,expected", [
     ("help", Audience.EVERYONE),
     ("команды", Audience.EVERYONE),
-    ("отписаться", Audience.UNSUBSCRIBE),
+    ("отписаться", Audience.SUBSCRIPTION),
+    ("подписаться", Audience.SUBSCRIPTION),
     ("др", Audience.PUBLIC),
     ("др 12345", Audience.PUBLIC),
     ("др @user", Audience.PUBLIC),
@@ -68,12 +69,12 @@ def test_owner_audience():
     assert d == Decision(False, DenialReason.OWNER_ONLY)
 
 
-# UNSUBSCRIBE — ЛС + список/owner; в группе PM_ONLY
-def test_unsubscribe_audience():
-    assert resolve(Audience.UNSUBSCRIBE, _ctx(is_group_chat=True)) == Decision(False, DenialReason.PM_ONLY)
-    assert resolve(Audience.UNSUBSCRIBE, _ctx(is_owner=True)).allowed is True
-    assert resolve(Audience.UNSUBSCRIBE, _ctx(is_whitelisted_private=True)).allowed is True
-    assert resolve(Audience.UNSUBSCRIBE, _ctx()) == Decision(False, DenialReason.NOT_PRIVILEGED)
+# SUBSCRIPTION — ЛС + список/owner; в группе PM_ONLY
+def test_subscription_audience():
+    assert resolve(Audience.SUBSCRIPTION, _ctx(is_group_chat=True)) == Decision(False, DenialReason.PM_ONLY)
+    assert resolve(Audience.SUBSCRIPTION, _ctx(is_owner=True)).allowed is True
+    assert resolve(Audience.SUBSCRIPTION, _ctx(is_whitelisted_private=True)).allowed is True
+    assert resolve(Audience.SUBSCRIPTION, _ctx()) == Decision(False, DenialReason.NOT_PRIVILEGED)
 
 
 # PUBLIC — основная беседа / owner-в-любой-группе / whitelisted-ЛС / owner-ЛС
