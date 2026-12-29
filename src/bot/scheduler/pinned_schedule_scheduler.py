@@ -4,6 +4,7 @@
 import asyncio
 import logging
 from datetime import date
+from html import escape
 from pathlib import Path
 from typing import Optional
 
@@ -14,6 +15,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from src.config.settings import (
     CHAT_ID,
+    OWNER_CHAT_ID,
     TIMEZONE,
     PINNED_SCHEDULE_ENABLED,
     PINNED_SCHEDULE_UPDATE_HOUR,
@@ -34,11 +36,15 @@ logger = logging.getLogger(__name__)
 _EDIT_RETRY_ATTEMPTS = 3
 _EDIT_RETRY_DELAY = 2.0
 
+# Пометка в файле с id: сообщение не только отправлено, но и закреплено.
+_PINNED_MARK = "pinned"
+
 
 class PinnedScheduleScheduler:
     def __init__(self, bot: Bot, refresher=None):
         self.bot = bot
         self.refresher = refresher  # None — автообновление выключено
+        self._pin_failure_reported = False
         self.scheduler = AsyncIOScheduler(
             timezone=TIMEZONE,
             job_defaults={
@@ -111,6 +117,9 @@ class PinnedScheduleScheduler:
             return
 
         if await self._try_edit_pinned(text, pinned_id):
+            if not _is_pinned(PINNED_SCHEDULE_MESSAGE_FILE):
+                # В прошлый раз закрепить не вышло. Без звука: обновление идёт и в полночь.
+                await self._pin(pinned_id, disable_notification=True)
             return
         # Все попытки правки исчерпаны (либо нет прав) — пересоздаём закреп.
         await self._send_and_pin(text)
@@ -172,14 +181,41 @@ class PinnedScheduleScheduler:
                 parse_mode="HTML",
                 disable_web_page_preview=True,
             )
-            try:
-                await self.bot.pin_chat_message(CHAT_ID, msg.message_id)
-            except Exception as exc:
-                logger.warning("Не удалось закрепить сообщение с расписанием: %s", exc)
             _save_pinned_id(PINNED_SCHEDULE_MESSAGE_FILE, msg.message_id)
-            logger.info("Закреп расписания отправлен и закреплён (id=%s)", msg.message_id)
+            logger.info("Расписание для закрепа отправлено (id=%s)", msg.message_id)
+            await self._pin(msg.message_id)
         except Exception as exc:
             logger.warning("Не удалось отправить закреп с расписанием: %s", exc)
+
+    async def _pin(self, message_id: int, *, disable_notification: bool = False) -> None:
+        """Закрепляет сообщение. Не вышло — говорит владельцу и пробует при следующем обновлении."""
+        try:
+            await self.bot.pin_chat_message(CHAT_ID, message_id, disable_notification=disable_notification)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Не удалось закрепить расписание (id=%s): %s", message_id, exc)
+            await self._report_pin_failure(exc)
+            return
+        _save_pinned_id(PINNED_SCHEDULE_MESSAGE_FILE, message_id, pinned=True)
+        self._pin_failure_reported = False
+        logger.info("Расписание закреплено (id=%s)", message_id)
+
+    async def _report_pin_failure(self, exc: Exception) -> None:
+        if self._pin_failure_reported:
+            return
+        if "not enough rights" in str(exc):
+            reason = "нет права «Закрепление сообщений». Включите его боту в настройках администраторов беседы"
+        else:
+            reason = escape(str(exc))
+        try:
+            await self.bot.send_message(
+                OWNER_CHAT_ID,
+                f"{E.WARNING} Не смог закрепить расписание в беседе: {reason}.\n"
+                "При следующем обновлении попробую ещё раз.",
+                parse_mode="HTML",
+            )
+            self._pin_failure_reported = True
+        except Exception as send_exc:  # noqa: BLE001
+            logger.warning("Не удалось сообщить владельцу о закрепе: %s", send_exc)
 
     def stop(self):
         self.scheduler.shutdown()
@@ -240,14 +276,20 @@ def _load_pinned_id(path: Path) -> Optional[int]:
         if not path.exists():
             return None
         raw = path.read_text(encoding="utf-8").strip()
-        return int(raw) if raw else None
+        return int(raw.split()[0]) if raw else None
     except Exception:
         return None
 
-def _save_pinned_id(path: Path, message_id: int) -> None:
+def _is_pinned(path: Path) -> bool:
+    try:
+        return path.read_text(encoding="utf-8").split()[1:] == [_PINNED_MARK]
+    except Exception:
+        return False
+
+def _save_pinned_id(path: Path, message_id: int, *, pinned: bool = False) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(str(message_id), encoding="utf-8")
+        path.write_text(f"{message_id} {_PINNED_MARK}" if pinned else str(message_id), encoding="utf-8")
     except Exception:
         pass
 
