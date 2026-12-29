@@ -304,6 +304,8 @@ class MemoryStore:
         async with self._db() as db:
             db.row_factory = aiosqlite.Row
             known = await (await db.execute("SELECT id FROM subjects WHERE user_id = ?", (user_id,))).fetchone()
+            if known is None and action != "add":
+                return False
             subject_id = known["id"] if known else await self._ensure_subject(db, {"user_id": user_id, "name": name})
             if action == "add":
                 await self._add_fact(db, subject_id, "fact", text, now_ts, source="self")

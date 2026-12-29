@@ -1,14 +1,38 @@
 """Тулы памяти беседы: правка памяти о себе и поиск по объявлениям."""
 import time
 from datetime import datetime
+from html import escape
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from src.bot.services.memory.collector import member_name, roster
 from src.bot.services.memory.matching import find_mentioned
 from src.bot.services.memory.store import Subject, memory_store
 from src.bot.tools.registry import ToolRegistry, ToolSpec
+from src.core.emoji import E
 from src.config.settings import ANNOUNCEMENTS_TOPIC_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE
 
 MAX_FACT_CHARS = 300
+
+
+def _forget_keyboard(fact_id: int, user_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=f"{E.CHECK} Забыть", callback_data=f"mem:del:{fact_id}:{user_id}", style="success"),
+        InlineKeyboardButton(text=f"{E.CROSS} Оставить", callback_data=f"mem:keep:{fact_id}:{user_id}",
+                             style="danger"),
+    ]])
+
+
+async def _ask_to_forget(user_id: int, fact_id: int, tool_context: dict) -> dict:
+    """«Забудь» могли сказать в шутку, поэтому стирает кнопка, а не модель."""
+    own = [s.id for s in await memory_store.subjects() if s.user_id == user_id]
+    fact = next((f for f in await memory_store.facts(own, ("active", "disputed")) if f.id == fact_id), None)
+    if fact is None:
+        return {"error": "not_found"}
+    await tool_context["bot"].send_message(
+        tool_context["chat_id"], f"{E.CROSS} Забыть это?\n«{escape(fact.text)}»", parse_mode="HTML",
+        reply_markup=_forget_keyboard(fact_id, user_id), reply_to_message_id=tool_context.get("command_message_id"))
+    return {"ok": True, "_silent": True, "_context_note": "[предложено забыть факт о собеседнике, ждёт кнопки]"}
 
 
 async def update_my_memory(action: str = "", text: str | None = None, fact_id: int | None = None,
@@ -30,6 +54,9 @@ async def update_my_memory(action: str = "", text: str | None = None, fact_id: i
     if (not (needs_text or needs_id) or (needs_text and not 0 < len(text) <= MAX_FACT_CHARS)
             or (needs_id and not isinstance(fact_id, int))):
         return {"error": "bad_arguments"}
+
+    if action == "forget":
+        return await _ask_to_forget(user_id, fact_id, tool_context)
 
     others = [Subject(0, "member", name, [], other) for other, name in roster().items() if other != user_id]
     if needs_text and find_mentioned(text, others):
@@ -62,7 +89,7 @@ UPDATE_MY_MEMORY_SCHEMA = {
             "Меняет то, что бот помнит о самом собеседнике. Вызывай, только когда он прямо просит запомнить, "
             "исправить или забыть что-то О СЕБЕ. О других людях память так не меняется: ответь, что учтёшь, "
             "если чат подтвердит. Не сохраняй здоровье, личную жизнь, деньги, адреса, телефоны, религию и "
-            "слова о войне: вежливо откажись. Для update и forget нужен "
+            "слова о войне: вежливо откажись. На forget бот сам покажет кнопки подтверждения. Для update и forget нужен "
             "номер записи: если его не видно среди известного о собеседнике, сначала вызови list. "
             "Ошибка about_others — в тексте назван другой участник, такое не сохраняется. Ошибка chat_only — память работает только в основной беседе."
         ),

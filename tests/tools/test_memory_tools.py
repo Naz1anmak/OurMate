@@ -1,10 +1,12 @@
 """Тулы памяти: только основная беседа и только о себе."""
+from unittest.mock import AsyncMock
+
 import pytest
 
 import src.bot.tools.memory_tools as mt
 from src.bot.services.memory.store import MemoryStore, RawMessage
 
-MAIN = {"is_group_main": True, "user_id": 1, "first_name": "Анна", "username": "anna"}
+MAIN = {"is_group_main": True, "bot": AsyncMock(), "chat_id": -100, "command_message_id": 5, "user_id": 1, "first_name": "Анна", "username": "anna"}
 
 
 @pytest.fixture
@@ -87,3 +89,14 @@ async def test_own_fact_cannot_be_about_another_member(store, monkeypatch):
     got = await mt.update_my_memory(action="add", text="Котов проспал экзамен", tool_context=MAIN)
     assert got == {"error": "about_others"}
     assert (await mt.update_my_memory(action="add", text="Анна любит чай", tool_context=MAIN))["ok"]
+
+
+async def test_forget_only_asks(store):
+    await store.set_own_fact(1, "Анна", "add", "любит <чай>", None, 100)
+    bot = AsyncMock()
+    got = await mt.update_my_memory(action="forget", fact_id=1, tool_context={**MAIN, "bot": bot})
+    assert got["ok"] and got["_silent"]
+    assert "&lt;чай&gt;" in bot.send_message.await_args.args[1]
+    buttons = bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard[0]
+    assert [b.callback_data for b in buttons] == ["mem:del:1:1", "mem:keep:1:1"]
+    assert len(await store.facts([1])) == 1
