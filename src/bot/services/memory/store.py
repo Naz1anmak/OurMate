@@ -121,12 +121,18 @@ class MemoryStore:
 
     async def save_message(self, m: RawMessage) -> None:
         """Повтор с тем же ID — правка сообщения: меняем текст, отметку об анализе не трогаем."""
+        await self.save_messages([m])
+
+    async def save_messages(self, messages: Iterable[RawMessage]) -> None:
         async with self._db() as db:
-            await db.execute(
+            await db.executemany(
                 "INSERT INTO messages (message_id, ts, user_id, name, text, reply_to_id) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(message_id) DO UPDATE SET text = excluded.text",
-                (m.message_id, m.ts, m.user_id, m.name, m.text, m.reply_to_id))
+                [(m.message_id, m.ts, m.user_id, m.name, m.text, m.reply_to_id) for m in messages])
             await db.commit()
+
+    async def message_count(self) -> int:
+        return (await self._fetch("SELECT COUNT(*) AS n FROM messages"))[0]["n"]
 
     async def save_announcement(self, m: RawMessage) -> None:
         async with self._db() as db:

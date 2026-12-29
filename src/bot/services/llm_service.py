@@ -4,6 +4,7 @@
 """
 import json
 import asyncio
+import logging
 import ssl
 
 import aiohttp
@@ -14,6 +15,11 @@ from src.config.settings import API_URL, API_HEADERS, MODEL
 from src.bot.tools.registry import LLMReply
 
 BIRTHDAY_REQUEST_TIMEOUT_SEC = 60
+# Разбор большого куска переписки: модель сначала думает, потом пишет длинный JSON.
+JSON_REQUEST_TIMEOUT_SEC = 600
+JSON_MAX_TOKENS = 32_000
+
+logger = logging.getLogger(__name__)
 
 class LLMServiceError(Exception):
     """Ошибка при обращении к LLM API."""
@@ -95,13 +101,9 @@ async def stream_with_tools(
     )
 
 
-async def send_birthday_request(prompt: str) -> str:
-    """Генерирует поздравление. Любой сбой, включая пустой ответ, — LLMServiceError."""
-    payload = {"model": MODEL, "messages": [
-        {"role": "system", "content": "Ты — бот-поздравлятор для студентов."},
-        {"role": "user", "content": prompt},
-    ]}
-    timeout = aiohttp.ClientTimeout(total=BIRTHDAY_REQUEST_TIMEOUT_SEC)
+async def _complete(payload: dict, timeout_sec: float) -> str:
+    """Запрос без стрима. Любой сбой, включая пустой и обрезанный ответ, — LLMServiceError."""
+    timeout = aiohttp.ClientTimeout(total=timeout_sec)
     ssl_context = ssl.create_default_context(cafile=certifi.where())
     try:
         async with aiohttp.ClientSession(timeout=timeout, connector=aiohttp.TCPConnector(ssl=ssl_context)) as session:
@@ -115,12 +117,36 @@ async def send_birthday_request(prompt: str) -> str:
         raise LLMServiceError("LLM request timed out") from exc
 
     try:
-        content = json.loads(body)["choices"][0]["message"]["content"] or ""
+        data = json.loads(body)
+        choice = data["choices"][0]
+        content = choice["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise LLMServiceError(f"Unexpected LLM response format: {exc}") from exc
+    if choice.get("finish_reason") == "length":
+        raise LLMServiceError("LLM answer was cut off by the token limit")
 
     # Отделяем мысли от основного ответа
     answer = content.split("</think>\n")[-1].strip()
     if not answer:
         raise LLMServiceError("LLM returned an empty answer")
+    usage = data.get("usage") or {}
+    logger.info("LLM: токены %s вход / %s выход", usage.get("prompt_tokens"), usage.get("completion_tokens"))
     return answer
+
+
+async def send_birthday_request(prompt: str) -> str:
+    """Генерирует поздравление."""
+    return await _complete({"model": MODEL, "messages": [
+        {"role": "system", "content": "Ты — бот-поздравлятор для студентов."},
+        {"role": "user", "content": prompt},
+    ]}, BIRTHDAY_REQUEST_TIMEOUT_SEC)
+
+
+async def request_json(system: str, user: str) -> str:
+    """Запрос с ответом в JSON. В промпте должно быть слово json — этого требует API."""
+    return await _complete({
+        "model": MODEL,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "response_format": {"type": "json_object"},
+        "max_tokens": JSON_MAX_TOKENS,
+    }, JSON_REQUEST_TIMEOUT_SEC)
