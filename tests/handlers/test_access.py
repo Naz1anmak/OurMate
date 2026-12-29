@@ -63,6 +63,9 @@ def test_everyone_always_allowed():
 # OWNER
 def test_owner_audience():
     assert resolve(Audience.OWNER, _ctx(is_owner=True)).allowed is True
+    # В беседе — отказ даже владельцу: в логах переписка из ЛС.
+    d = resolve(Audience.OWNER, _ctx(is_owner=True, is_group_chat=True, is_group_main=True))
+    assert d == Decision(False, DenialReason.PM_ONLY)
     d = resolve(Audience.OWNER, _ctx(is_owner=False, is_group_chat=True))
     assert d == Decision(False, DenialReason.OWNER_ONLY)
     d = resolve(Audience.OWNER, _ctx(is_owner=False))  # ЛС посторонний

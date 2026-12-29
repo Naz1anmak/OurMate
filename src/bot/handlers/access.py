@@ -95,7 +95,10 @@ def resolve(audience: Audience, ctx: dict) -> Decision:
         return _ALLOW
 
     if audience is Audience.OWNER:
-        return _ALLOW if ctx["is_owner"] else Decision(False, DenialReason.OWNER_ONLY)
+        if not ctx["is_owner"]:
+            return Decision(False, DenialReason.OWNER_ONLY)
+        # В логах переписка людей из ЛС — в беседу не отдаём даже по просьбе владельца.
+        return Decision(False, DenialReason.PM_ONLY) if ctx["is_group_chat"] else _ALLOW
 
     if audience is Audience.SUBSCRIPTION:
         if ctx["is_group_chat"]:
