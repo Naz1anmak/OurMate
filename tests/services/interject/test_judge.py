@@ -26,9 +26,15 @@ def test_valid_verdict():
 @pytest.mark.parametrize("text", [
     "не json", "[]", "{}", raw(action="shout"), raw(message_id=1), raw(message_id=None), raw(reply=""),
     raw(reply="а" * 301), raw(message_id=[2]),
+    raw(action="react", reply="", reaction="💩"), raw(action="react", reply=""),
 ])
 def test_bad_verdict_is_silence(text):
     assert j.parse_verdict(text, NEW).action == "silent"
+
+
+def test_reaction_without_selector():
+    v = j.parse_verdict(raw(action="react", reply="", reaction="❤\ufe0f"), NEW)
+    assert (v.action, v.reaction) == ("react", "❤")
 
 
 def test_question_needs_no_reply():

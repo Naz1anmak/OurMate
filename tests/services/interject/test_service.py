@@ -19,13 +19,17 @@ MAIN = -100
 class FakeBot:
     def __init__(self):
         self.sent = []
+        self.reactions = []
+
+    async def set_message_reaction(self, chat_id, message_id, reaction):
+        self.reactions.append((message_id, reaction[0].emoji))
 
     async def send_message(self, chat_id, text, **kw):
         self.sent.append((text, kw["reply_parameters"].message_id))
 
 
-def verdict(action="joke", message_id=1, reply="ха"):
-    return json.dumps({"action": action, "message_id": message_id, "reply": reply})
+def verdict(action="joke", message_id=1, reply="ха", reaction=""):
+    return json.dumps({"action": action, "message_id": message_id, "reply": reply, "reaction": reaction})
 
 
 @pytest.fixture
@@ -86,6 +90,18 @@ async def test_weak_joke_is_not_sent(env):
     await env.say(1)
     await env.it._task
     assert env.bot.sent == []
+
+
+@pytest.mark.parametrize("answers,sent,reactions", [
+    ([verdict("react", reply="", reaction="🎉")], [], [(1, "🎉")]),
+    ([verdict(reaction="😁"), '{"score": 10}'], [], []),
+    ([verdict(reaction="😁"), '{"score": 90}'], [("ха", 1)], []),
+])
+async def test_reaction_only_when_chosen(env, answers, sent, reactions):
+    env.answers = answers
+    await env.say(1)
+    await env.it._task
+    assert (env.bot.sent, env.bot.reactions) == (sent, reactions)
 
 
 async def test_waits_for_pause_and_checks_once(env):

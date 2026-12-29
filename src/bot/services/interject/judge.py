@@ -11,6 +11,7 @@ from src.bot.services.memory.context import build_memory_note
 from src.bot.services.memory.store import RawMessage
 from src.bot.tools.registry import ToolRegistry, run_tool_loop
 from src.config.settings import CHAT_ID, PROMPT_TEMPLATE_CHAT, TIMEZONE
+from src.core.emoji import REACTIONS
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ MAX_TEXT = 600
 MAX_REPLY_CHARS = 300
 # Сколько после реплики бота разговор ещё может быть обращён к нему.
 TALK_WITH_BOT = 20 * 60
-ACTIONS = frozenset({"silent", "joke", "to_bot", "question"})
+ACTIONS = frozenset({"silent", "joke", "to_bot", "question", "react"})
 # Влезая, бот только читает: менять списки и напоминания без просьбы нельзя.
 READ_TOOLS = frozenset({"get_schedule", "find_classes_by_subject", "search_topics"})
 
@@ -35,6 +36,7 @@ class Verdict:
     message_id: int | None = None
     reply: str = ""
     why: str = ""
+    reaction: str = ""
 
 
 def window(messages: Sequence[RawMessage]) -> list[RawMessage]:
@@ -65,11 +67,14 @@ def parse_verdict(raw: str, new_ids: frozenset[int]) -> Verdict:
         data = json.loads(raw)
         action, message_id = data["action"], data.get("message_id")
         reply = " ".join(str(data.get("reply") or "").split())
-        valid = (action in ACTIONS and message_id in new_ids and (action == "question" or 0 < len(reply) <= MAX_REPLY_CHARS))
+        # Telegram не принимает реакцию с вариационным селектором, а модель его часто добавляет.
+        reaction = str(data.get("reaction") or "").replace("\ufe0f", "")
+        reaction = reaction if reaction in REACTIONS else ""
+        valid = (action in ACTIONS and message_id in new_ids and (action == "question" or (action == "react" and reaction) or 0 < len(reply) <= MAX_REPLY_CHARS))
     except (ValueError, KeyError, TypeError, AttributeError):
         return Verdict(why="ответ модели не разобран")
     why = str(data.get("why") or "")[:200]
-    return Verdict(action, message_id, reply, why) if valid else Verdict(why=why)
+    return Verdict(action, message_id, reply, why, reaction) if valid else Verdict(why=why)
 
 
 def _persona(now: datetime, *notes: str | None) -> str:

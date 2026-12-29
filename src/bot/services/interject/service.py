@@ -9,7 +9,7 @@ from datetime import datetime
 from aiogram import Bot
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.methods import DeleteMessage, EditMessageText
-from aiogram.types import Message, ReplyParameters
+from aiogram.types import Message, ReactionTypeEmoji, ReplyParameters
 
 from src.bot.services.context_service import context_service
 from src.bot.services.interject.judge import (
@@ -137,13 +137,17 @@ class Interjector:
         text, note = await self._reply_for(messages, new_ids, verdict)
         logger.info("влезание: %s%s, %s | %s | %s", verdict.action, note, "отправляю" if text else "молчу",
                     text or verdict.reply, verdict.why)
+        if verdict.action == "react":
+            logger.info("влезание: реакция %s на [%s]", verdict.reaction, verdict.message_id)
+            await self.bot.set_message_reaction(
+                CHAT_ID, verdict.message_id, reaction=[ReactionTypeEmoji(emoji=verdict.reaction)])
         if text:
             await self._send(next(m for m in messages if m.message_id == verdict.message_id), text)
 
     async def _reply_for(self, messages: list[RawMessage], new_ids: frozenset[int],
                          verdict: Verdict) -> tuple[str | None, str]:
         """Текст, который уйдёт в чат, или None, и пометка для лога."""
-        if verdict.action == "silent":
+        if verdict.action in ("silent", "react"):
             return None, ""
         if verdict.action == "question":
             answer = await find_answer(messages, new_ids, verdict.message_id, self.registry, self._llm_tools, {
