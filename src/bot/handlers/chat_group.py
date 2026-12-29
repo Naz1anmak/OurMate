@@ -5,7 +5,8 @@ import time
 from aiogram.types import Message
 
 from src.bot.services.context_service import context_service
-from src.bot.services.llm_tools import ToolRegistry
+from src.bot.services.memory.context import build_memory_note
+from src.bot.tools.registry import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
 from src.utils.message_log import sender_label
 from src.utils.text_utils import get_first_name_by_user_id
@@ -16,7 +17,7 @@ from src.bot.handlers.chat_context import (
     label_group_speaker,
     build_llm_messages,
 )
-from src.bot.handlers.llm_flow import run_schedule_aware_response
+from src.bot.handlers.llm_flow import inject_system_note, run_schedule_aware_response
 from src.bot.handlers import access
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,7 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
     first_name = get_first_name_by_user_id(message.from_user.id, birthday_service.users)
     existing_context = context_service.get_context(chat_id)
     has_context = bool(existing_context)
+    asked_text = text_for_llm
     text_for_llm = label_group_speaker(text_for_llm, first_name or user_name)
     llm_input_text = build_group_llm_input(message, text_for_llm, bot_id)
     messages = build_llm_messages(chat_id, llm_input_text)
@@ -94,6 +96,13 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
         if ent.type == "text_mention" and ent.user:
             mentioned_users.append({"user_id": ent.user.id, "username": ent.user.username,
                                     "name": ent.user.full_name})
+
+    # Вспоминаем автора, того, кому он отвечает, и всех, кого назвал.
+    replied_text = (message.reply_to_message.text or message.reply_to_message.caption or "") \
+        if message.reply_to_message else ""
+    people = [message.from_user.id, *(u["user_id"] for u in [reply_user, *mentioned_users] if u)]
+    if memory_note := await build_memory_note(chat_id, f"{asked_text}\n{replied_text}", people):
+        messages = inject_system_note(messages, memory_note)
 
     tool_context = {
         "allow_refresh": True,

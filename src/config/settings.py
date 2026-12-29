@@ -96,6 +96,21 @@ PING_COOLDOWN_SECONDS = _get_env("PING_COOLDOWN_SECONDS", 300, cast=int, log_def
 NOTES_DB_PATH = _get_env("NOTES_DB_PATH", "data/notes.db", log_default=True)
 NOTES_RETENTION_DAYS = _get_env("NOTES_RETENTION_DAYS", 30, cast=int, log_default=True)
 
+# ===== Память беседы =====
+# Выключена — сообщения не сохраняются, запросов к модели нет, в ответах память не участвует.
+MEMORY_ENABLED = _get_env("MEMORY_ENABLED", "false", log_default=True).strip().lower() == "true"
+MEMORY_DB_PATH = _get_env("MEMORY_DB_PATH", "data/memory.db", log_default=False)
+# 03:30 МСК — до часов пик DeepSeek (04:00–07:00 МСК по будням), когда цена вдвое выше.
+MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 3, cast=int, log_default=False)
+MEMORY_ANALYZE_MINUTE = _get_env("MEMORY_ANALYZE_MINUTE", 30, cast=int, log_default=False)
+MEMORY_RAW_DAYS = _get_env("MEMORY_RAW_DAYS", 7, cast=int, log_default=False)
+# message_thread_id темы объявлений; пусто — объявления не читаем.
+ANNOUNCEMENTS_TOPIC_ID = int(_get_env("ANNOUNCEMENTS_TOPIC_ID", "", log_default=False).strip() or 0) or None
+# user_id через запятую: их сообщения не сохраняем и фактов о них не храним.
+MEMORY_EXCLUDE_IDS: frozenset[int] = frozenset(
+    int(part) for part in _get_env("MEMORY_EXCLUDE_IDS", "", log_default=False).split(",") if part.strip()
+)
+
 # ===== НАСТРОЙКИ ДНЕЙ РОЖДЕНИЯ =====
 # Путь к файлу с данными о днях рождения
 # По умолчанию ищем файл birthdays.json в папке data относительно корня проекта
@@ -170,11 +185,11 @@ PINNED_SCHEDULE_MESSAGE_FILE = Path(
 # ===== Автообновление расписания =====
 SCHEDULE_AUTO_UPDATE_ENABLED = _get_env("SCHEDULE_AUTO_UPDATE_ENABLED", "true", log_default=True).lower() == "true"
 
-# Дополнительные часы проверки обновлений расписания (через запятую, напр. "12,18").
+# Дополнительные часы проверки обновлений расписания (через запятую, напр. "11,15,17").
 # Пустая строка — дополнительные проверки отключены.
 SCHEDULE_AUTO_REFRESH_HOURS: list[int] = [
     int(h.strip())
-    for h in _get_env("SCHEDULE_AUTO_REFRESH_HOURS", "12,18", log_default=True).split(",")
+    for h in _get_env("SCHEDULE_AUTO_REFRESH_HOURS", "11,15,17", log_default=True).split(",")
     if h.strip().isdigit()
 ]
 SCHEDULE_API_BASE_URL = _get_env("SCHEDULE_API_BASE_URL", "", log_default=True)

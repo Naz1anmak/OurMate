@@ -4,10 +4,10 @@ from html import escape
 
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-from src.bot.services.llm_tools import ToolRegistry, ToolSpec
+from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.bot.services.notes_store import notes_store
 from src.bot.services import notes_service as ns
-from src.bot.services.notes_schemas import (
+from src.bot.tools.notes_schemas import (
     ADD_SCHEMA, CLEAR_SCHEMA, CREATE_SCHEMA, DELETE_SCHEMA, MOVE_SCHEMA, REMOVE_SCHEMA,
     SET_NAME_SCHEMA, SET_NOTE_SCHEMA, SHOW_SCHEMA, SWAP_SCHEMA,
 )

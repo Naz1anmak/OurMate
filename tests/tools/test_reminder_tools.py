@@ -2,7 +2,7 @@ import pytest
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from src.bot.services.reminder_store import ReminderStore
-from src.bot.services import reminder_tools as rt
+from src.bot.tools import reminder_tools as rt
 
 TZ = ZoneInfo("Europe/Moscow")
 NOW = datetime(2026, 6, 1, 9, 0, tzinfo=TZ)

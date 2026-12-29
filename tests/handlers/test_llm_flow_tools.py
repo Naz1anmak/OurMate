@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import AsyncMock
 from src.bot.handlers.llm_flow import (
     send_tool_loop_extras,
-    _inject_system_note,
+    inject_system_note,
     SCHEDULE_PRESENTATION_NOTE,
 )
 
@@ -15,13 +15,13 @@ def _disable_usage_limit(monkeypatch):
     monkeypatch.setattr("src.bot.handlers.llm_flow.enforce_usage_limit", _never_block)
 
 
-def test_inject_system_note_after_leading_system_messages():
+def testinject_system_note_after_leading_system_messages():
     messages = [
         {"role": "system", "content": "персона"},
         {"role": "system", "content": "контекст времени"},
         {"role": "user", "content": "что в субботу?"},
     ]
-    out = _inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
+    out = inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
     assert len(messages) == 3  # исходный список не мутирован
     assert len(out) == 4
     assert out[2] == {"role": "system", "content": SCHEDULE_PRESENTATION_NOTE}
@@ -187,10 +187,10 @@ def test_flow_label_variants():
 @pytest.mark.asyncio
 async def test_run_schedule_aware_notifies_owner_on_finalize_failure(monkeypatch):
     import src.bot.handlers.llm_flow as flow
-    from src.bot.services.llm_tools import ToolLoopResult
+    from src.bot.tools.registry import ToolLoopResult
 
     async def fake_stream(messages, tools, on_content_token=None):
-        from src.bot.services.llm_tools import LLMReply
+        from src.bot.tools.registry import LLMReply
         return LLMReply(content="ответ")
 
     async def fake_loop(messages, tool_context, *, registry, llm_call, on_tool_start=None, **kwargs):
@@ -225,7 +225,7 @@ async def test_run_schedule_aware_notifies_owner_on_finalize_failure(monkeypatch
 async def test_suppress_text_skips_final_answer(monkeypatch):
     """suppress_text=True (тул сам отправил карточку) → финальный текст LLM не шлётся."""
     import src.bot.handlers.llm_flow as flow
-    from src.bot.services.llm_tools import ToolLoopResult
+    from src.bot.tools.registry import ToolLoopResult
 
     async def fake_loop(messages, tool_context, *, registry, llm_call, on_tool_start=None, **kwargs):
         return ToolLoopResult(text="", called_tools=["create_reminder"], suppress_text=True,

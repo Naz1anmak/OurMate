@@ -7,21 +7,23 @@ from aiogram import Bot
 
 from src.bot.app_context import AppContext
 from src.bot.scheduler.birthday_scheduler import start_birthday_scheduler
+from src.bot.scheduler.memory_scheduler import start_memory_scheduler
 from src.bot.scheduler.pinned_schedule_scheduler import PinnedScheduleScheduler
 from src.bot.scheduler.reminder_scheduler import ReminderScheduler
 from src.bot.scheduler.schedule_auto_refresh_scheduler import start_schedule_auto_refresh_scheduler
 from src.bot.scheduler.schedule_scheduler import start_schedule_scheduler
-from src.bot.services.llm_tools import ToolRegistry
+from src.bot.tools.registry import ToolRegistry
 from src.bot.services.notes_store import notes_store
-from src.bot.services.notes_tools import build_notes_registry
+from src.bot.tools.memory_tools import build_memory_registry
+from src.bot.tools.notes_tools import build_notes_registry
 from src.bot.services.ping_store import ping_store
-from src.bot.services.reminder_tools import build_reminder_registry
+from src.bot.tools.reminder_tools import build_reminder_registry
 from src.bot.services.schedule_client import ScheduleClient
 from src.bot.services.schedule_refresher import ScheduleRefresher
 from src.bot.services.schedule_service import schedule_service
-from src.bot.services.schedule_tools import build_schedule_registry
+from src.bot.tools.schedule_tools import build_schedule_registry
 from src.bot.services.usage_limit_store import usage_limit_store
-from src.bot.services.web_search_tool import build_web_search_registry
+from src.bot.tools.web_search_tool import build_web_search_registry
 from src.config.settings import (
     SCHEDULE_API_BASE_URL, SCHEDULE_API_FACULTY_ID, SCHEDULE_API_HTTP_TIMEOUT,
     SCHEDULE_API_WEEKS_AHEAD, SCHEDULE_API_LAZY_TTL_MIN, SCHEDULE_API_GROUP_IDS,
@@ -43,6 +45,7 @@ async def build_app_context(bot: Bot) -> AppContext:
     await reminder_scheduler.start()
 
     await _init_stores()
+    await start_memory_scheduler(bot)
 
     pinned_scheduler.start()
     tool_registry = _build_tool_registry(refresher, reminder_scheduler)
@@ -98,6 +101,7 @@ def _build_tool_registry(refresher: ScheduleRefresher | None,
         logger.info("web_search выключен (TAVILY_API_KEY не задан)")
     registry.merge(build_reminder_registry(scheduler=reminder_scheduler))
     registry.merge(build_notes_registry())
+    registry.merge(build_memory_registry())
     logger.info("Реестр тулов собран (refresh: %s): %s",
                 "вкл" if refresher else "выкл", ", ".join(name for name, _ in registry.items()))
     return registry

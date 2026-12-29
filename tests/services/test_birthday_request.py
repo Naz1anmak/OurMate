@@ -53,3 +53,10 @@ async def test_hang_is_error(monkeypatch):
     monkeypatch.setattr(llm_service, "BIRTHDAY_REQUEST_TIMEOUT_SEC", 0.05)
     with pytest.raises(LLMServiceError, match="timed out"):
         await _request_against(monkeypatch, handler)
+
+
+async def test_cut_off_answer_is_error(monkeypatch):
+    async def handler(request):
+        return web.json_response({"choices": [{"finish_reason": "length", "message": {"content": '{"ops": ['}}]})
+    with pytest.raises(LLMServiceError, match="cut off"):
+        await _request_against(monkeypatch, handler)

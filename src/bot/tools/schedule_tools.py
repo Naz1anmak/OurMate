@@ -4,7 +4,7 @@ import logging
 from datetime import date, datetime
 from typing import Optional, Tuple, Union
 
-from src.bot.services.llm_tools import ToolRegistry, ToolSpec
+from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.bot.services.schedule_service import ScheduleEvent, schedule_service
 from src.config.settings import SCHEDULE_API_WEEKS_AHEAD, TIMEZONE
 
