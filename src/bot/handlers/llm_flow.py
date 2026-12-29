@@ -56,20 +56,53 @@ def _stream_safe_prefix(text: str) -> str:
     return text[:cut].rstrip() if cut > 0 else ""
 
 
+# Тег, сущность или одиночный символ — то, что при обрезке нельзя делить.
+_HTML_TOKEN_RE = re.compile(r"<(/?)([a-zA-Z][\w-]*)[^>]*>|&(?:#\d+|#x[0-9a-fA-F]+|\w+);|[\s\S]")
+
+
 def _trim_html(text: str, visible_limit: int = 4050, hard_limit: int = 4700) -> str:
-    """Обрезаем с учётом видимой длины: теги не считаются, но есть жёсткий потолок по сырому HTML."""
+    """Обрезаем с учётом видимой длины: теги не считаются, но есть жёсткий потолок по сырому HTML.
+
+    Режем только между тегами и сущностями и закрываем открытые теги: битую разметку
+    Telegram отклоняет целиком, и человек остаётся без ответа.
+    """
     if _visible_length(text) <= visible_limit and len(text) <= hard_limit:
         return text
 
-    # Сначала режем по жёсткому потолку, затем шагами, пока видимая длина не влезет.
-    truncated = text[:hard_limit]
-    while (_visible_length(truncated) > visible_limit or len(truncated) > hard_limit) and len(truncated) > 0:
-        truncated = truncated[:-200]
+    out: list[str] = []
+    open_tags: list[str] = []
+    visible = raw = 1  # место под «…»
+    closers_len = 0
+    for match in _HTML_TOKEN_RE.finditer(text):
+        token, name = match.group(0), match.group(2)
+        is_closing = bool(match.group(1))
+        shown = 0 if name else len(_html.unescape(token))
+        # Закрывающий тег уже учтён в closers_len, открывающий тянет за собой пару.
+        extra = 0 if is_closing else len(token) + (len(name) + 3 if name else 0)
+        if visible + shown > visible_limit or raw + closers_len + extra > hard_limit:
+            break
+        out.append(token)
+        visible += shown
+        raw += len(token)
+        if is_closing:
+            if name in open_tags:
+                open_tags.reverse()
+                open_tags.remove(name)
+                open_tags.reverse()
+                closers_len -= len(name) + 3
+        elif name:
+            open_tags.append(name)
+            closers_len += len(name) + 3
 
-    if not truncated:
-        truncated = text[:visible_limit]
+    closers = "".join(f"</{name}>" for name in reversed(open_tags))
+    return "".join(out).rstrip() + "…" + closers
 
-    return truncated.rstrip() + "…"
+
+def _plain_html(html_text: str) -> str:
+    """Тот же текст без тегов. Остаётся валидным HTML: PremiumEmojiMiddleware вставляет
+    свои теги в любое сообщение, и без parse_mode они показались бы текстом."""
+    return _html.escape(_html.unescape(_TAG_RE.sub("", html_text)), quote=False)
+
 
 VOICE_MARKER = "[voice]"
 
@@ -359,15 +392,15 @@ class StreamRenderer:
         await self.stop_voice_action()
         safe = _trim_html(render_html_with_code(final_text))
         try:
-            if self.use_draft:
-                await self.message.answer(safe, parse_mode="HTML", disable_web_page_preview=True)
-            elif self.placeholder:
-                await self.message.bot.edit_message_text(chat_id=self.placeholder.chat.id,
-                                                         message_id=self.placeholder.message_id,
-                                                         text=safe, parse_mode="HTML",
-                                                         disable_web_page_preview=True)
-            else:
-                await self.message.reply(safe, parse_mode="HTML", disable_web_page_preview=True)
+            try:
+                await self._send_final(safe)
+            except TelegramBadRequest as exc:
+                if "can't parse entities" not in str(exc):
+                    raise
+                # Модель может перекрестить маркеры («**a *b** c*») — ответ важнее оформления.
+                logger.warning("StreamRenderer finalize: разметка отклонена, шлём без неё: %s", exc)
+                safe = _plain_html(safe)
+                await self._send_final(safe)
             return True
         except TelegramRetryAfter as exc:
             logger.warning("StreamRenderer finalize: флуд-контроль (retry_after=%s), шлём отдельным сообщением",
@@ -376,6 +409,17 @@ class StreamRenderer:
         except Exception as exc:  # noqa: BLE001
             logger.warning("StreamRenderer finalize failed: %s", exc)
             return False
+
+    async def _send_final(self, safe: str) -> None:
+        if self.use_draft:
+            await self.message.answer(safe, parse_mode="HTML", disable_web_page_preview=True)
+        elif self.placeholder:
+            await self.message.bot.edit_message_text(chat_id=self.placeholder.chat.id,
+                                                     message_id=self.placeholder.message_id,
+                                                     text=safe, parse_mode="HTML",
+                                                     disable_web_page_preview=True)
+        else:
+            await self.message.reply(safe, parse_mode="HTML", disable_web_page_preview=True)
 
     async def _finalize_as_new_message(self, safe: str) -> bool:
         """Фолбэк на флуд-контроле: лимит на новые сообщения отдельный и стримом не выбран,
