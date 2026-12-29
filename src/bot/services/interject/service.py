@@ -4,12 +4,13 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 
 from aiogram import Bot
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.methods import DeleteMessage, EditMessageText
-from aiogram.types import Message, ReactionTypeEmoji, ReplyParameters
+from aiogram.types import Message, ReactionTypeEmoji
 
 from src.bot.services.context_service import context_service
 from src.bot.services.interject.judge import (
@@ -62,6 +63,11 @@ class OwnMessages(BaseRequestMiddleware):
             result.message_id, int(result.date.timestamp()), BOT_ID, "бот", text, reply.message_id if reply else None)
         while len(self._messages) > OWN_MESSAGES:
             self._messages.popitem(last=False)
+
+    def link(self, message_id: int, reply_to_id: int) -> None:
+        """Запоминает, на что бот ответил сообщением без реплая."""
+        if message := self._messages.get(message_id):
+            self._messages[message_id] = replace(message, reply_to_id=reply_to_id)
 
     def since(self, ts: int) -> list[RawMessage]:
         return [m for m in self._messages.values() if m.ts >= ts]
@@ -170,9 +176,10 @@ class Interjector:
         return verdict.reply, note
 
     async def _send(self, target: RawMessage, text: str) -> None:
-        await self.bot.send_message(
-            CHAT_ID, render_html_with_code(text), parse_mode="HTML", disable_web_page_preview=True,
-            reply_parameters=ReplyParameters(message_id=target.message_id))
+        # Без реплая: свой человек в чате просто пишет.
+        sent = await self.bot.send_message(
+            CHAT_ID, render_html_with_code(text), parse_mode="HTML", disable_web_page_preview=True)
+        self.own.link(sent.message_id, target.message_id)
         # Чтобы бот понимал, о чём речь, если ему ответят на эту реплику.
         context_service.save_context(CHAT_ID, f"{target.name}: {target.text}", text)
 

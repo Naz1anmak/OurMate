@@ -25,7 +25,12 @@ class FakeBot:
         self.reactions.append((message_id, reaction[0].emoji))
 
     async def send_message(self, chat_id, text, **kw):
-        self.sent.append((text, kw["reply_parameters"].message_id))
+        assert "reply_parameters" not in kw
+        self.sent.append(text)
+        message = Message(message_id=500, date=datetime.now(timezone.utc), chat=Chat(id=chat_id, type="supergroup"),
+                          text=text)
+        self.own._remember(SendMessage(chat_id=chat_id, text=text), message)
+        return message
 
 
 def verdict(action="joke", message_id=1, reply="ха", reaction=""):
@@ -62,7 +67,7 @@ async def env(tmp_path, monkeypatch):
     reg = ToolRegistry()
     reg.register("search_topics", ToolSpec(schema={}, func=search))
     reg.register("delete_list", ToolSpec(schema={}, func=search))
-    e.own = service.OwnMessages()
+    e.own = e.bot.own = service.OwnMessages()
     e.it = service.Interjector(e.bot, reg, e.own, store, llm, llm_tools, pause=0.05, max_wait=0.2)
 
     async def say(message_id, text="привет", **kw):
@@ -78,11 +83,13 @@ def incoming(message_id=1, text="привет", **kw):
     return SimpleNamespace(**{**base, **kw})
 
 
-async def test_good_joke_is_sent_as_reply(env):
+async def test_good_joke_is_sent_without_reply(env):
     env.answers = [verdict(), '{"score": 60}']
     await env.say(1)
     await env.it._task
-    assert env.bot.sent == [("ха", 1)]
+    assert env.bot.sent == ["ха"]
+    # Кому бот отвечал, в чате не видно, но сам он это помнит: дальше разговор может быть с ним.
+    assert [m.reply_to_id for m in env.own.since(0)] == [1]
 
 
 async def test_weak_joke_is_not_sent(env):
@@ -95,7 +102,7 @@ async def test_weak_joke_is_not_sent(env):
 @pytest.mark.parametrize("answers,sent,reactions", [
     ([verdict("react", reply="", reaction="🎉")], [], [(1, "🎉")]),
     ([verdict(reaction="😁"), '{"score": 10}'], [], []),
-    ([verdict(reaction="😁"), '{"score": 90}'], [("ха", 1)], []),
+    ([verdict(reaction="😁"), '{"score": 90}'], ["ха"], []),
 ])
 async def test_reaction_only_when_chosen(env, answers, sent, reactions):
     env.answers = answers
@@ -125,7 +132,7 @@ async def test_reply_to_bot_talk_needs_no_joke_score(env):
     env.answers = [verdict("to_bot")]
     await env.say(1, "петрович, ты живой?")
     await env.it._task
-    assert env.bot.sent == [("ха", 1)]
+    assert env.bot.sent == ["ха"]
 
 
 async def test_imagined_address_is_rated_as_joke(env):
@@ -148,7 +155,7 @@ async def test_talk_moved_on(env):
 CALL = LLMReply(tool_calls=[{"id": "1", "type": "function", "function": {"name": "search_topics", "arguments": "{}"}}])
 
 
-@pytest.mark.parametrize("needed,sent", [("true", [("В пятницу", 1)]), ("false", [])])
+@pytest.mark.parametrize("needed,sent", [("true", ["В пятницу"]), ("false", [])])
 async def test_question_answered_by_people_meanwhile(env, needed, sent):
     async def late():
         await env.say(2, "в пятницу")
@@ -166,7 +173,7 @@ async def test_failure_is_silent_and_next_check_works(env):
     await env.it._task
     await env.say(2, "бот, привет")
     await env.it._task
-    assert env.bot.sent == [("ха", 2)]
+    assert env.bot.sent == ["ха"]
 
 
 async def test_daily_cap(env, monkeypatch):
