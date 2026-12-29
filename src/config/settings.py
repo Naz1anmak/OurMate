@@ -100,7 +100,9 @@ NOTES_RETENTION_DAYS = _get_env("NOTES_RETENTION_DAYS", 30, cast=int, log_defaul
 # Выключена — сообщения не сохраняются, запросов к модели нет, в ответах память не участвует.
 MEMORY_ENABLED = _get_env("MEMORY_ENABLED", "false", log_default=True).strip().lower() == "true"
 MEMORY_DB_PATH = _get_env("MEMORY_DB_PATH", "data/memory.db", log_default=False)
-MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 4, cast=int, log_default=False)
+# 03:30 МСК — до часов пик DeepSeek (04:00–07:00 МСК по будням), когда цена вдвое выше.
+MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 3, cast=int, log_default=False)
+MEMORY_ANALYZE_MINUTE = _get_env("MEMORY_ANALYZE_MINUTE", 30, cast=int, log_default=False)
 MEMORY_RAW_DAYS = _get_env("MEMORY_RAW_DAYS", 7, cast=int, log_default=False)
 # message_thread_id темы объявлений; пусто — объявления не читаем.
 ANNOUNCEMENTS_TOPIC_ID = int(_get_env("ANNOUNCEMENTS_TOPIC_ID", "", log_default=False).strip() or 0) or None

@@ -10,7 +10,9 @@ from apscheduler.triggers.cron import CronTrigger
 from src.bot.handlers.errors import notify_owner_error
 from src.bot.services.memory.analyzer import MemoryAnalyzer
 from src.bot.services.memory.store import DAY, MemoryStore, memory_store
-from src.config.settings import MEMORY_ANALYZE_HOUR, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE
+from src.config.settings import (
+    MEMORY_ANALYZE_HOUR, MEMORY_ANALYZE_MINUTE, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE,
+)
 from src.utils.telegram_cache import get_cached_bot_identity
 
 logger = logging.getLogger(__name__)
@@ -29,9 +31,10 @@ class MemoryScheduler:
     async def start(self) -> None:
         await self.store.init()
         await self.store.forget_people(MEMORY_EXCLUDE_IDS)
-        self.scheduler.add_job(self.run_once, CronTrigger(hour=MEMORY_ANALYZE_HOUR, minute=0, timezone=TIMEZONE))
+        self.scheduler.add_job(self.run_once, CronTrigger(
+            hour=MEMORY_ANALYZE_HOUR, minute=MEMORY_ANALYZE_MINUTE, timezone=TIMEZONE))
         self.scheduler.start()
-        logger.info("память: анализ беседы каждый день в %02d:00", MEMORY_ANALYZE_HOUR)
+        logger.info("память: анализ беседы каждый день в %02d:%02d", MEMORY_ANALYZE_HOUR, MEMORY_ANALYZE_MINUTE)
 
         pending = await self.store.pending()
         if pending and pending[0].ts < time.time() - DAY:

@@ -17,7 +17,8 @@ def parts(monkeypatch):
     monkeypatch.setattr(ms, "notify_owner_error", notify)
     monkeypatch.setattr(ms, "get_cached_bot_identity",
                         AsyncMock(return_value=(SimpleNamespace(full_name="Бот Ботович"), "@b")))
-    monkeypatch.setattr(ms, "MEMORY_ANALYZE_HOUR", 4)
+    monkeypatch.setattr(ms, "MEMORY_ANALYZE_HOUR", 3)
+    monkeypatch.setattr(ms, "MEMORY_ANALYZE_MINUTE", 30)
     monkeypatch.setattr(ms, "MEMORY_EXCLUDE_IDS", frozenset({99}))
     store = AsyncMock()
     store.pending.return_value = []
@@ -30,12 +31,12 @@ def old(age):
     return [RawMessage(1, int(time.time()) - age, 1, "А", "т")]
 
 
-async def test_job_at_four(parts):
+async def test_job_time(parts):
     scheduler, _, store, _ = parts
     await scheduler.start()
     try:
         job = scheduler.scheduler.get_jobs()[0]
-        assert (job.next_run_time.hour, job.next_run_time.minute) == (4, 0)
+        assert (job.next_run_time.hour, job.next_run_time.minute) == (3, 30)
         store.init.assert_awaited_once()
         store.forget_people.assert_awaited_once_with(frozenset({99}))
     finally:
