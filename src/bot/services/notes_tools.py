@@ -244,7 +244,7 @@ def _resolve_target(who: str, tool_context: dict, users) -> dict:
                     "name": u.name if u else None}
     if who:
         found = find_users_by_fullname(who, users)
-        if len(found) == 1:
+        if len(found) == 1 and found[0].user_id is not None:
             return {"user_id": found[0].user_id, "username": found[0].username,
                     "name": found[0].name}
         if len(found) > 1:
@@ -347,6 +347,14 @@ ADD_SCHEMA = {
 }
 
 
+def _member_label(member: dict) -> str:
+    """Подпись участника для переспроса: имя и ник, чтобы различить тёзок."""
+    name, username = member.get("tg_name"), member.get("username")
+    if name and username:
+        return f"{name} (@{username})"
+    return name or (f"@{username}" if username else str(member["user_id"]))
+
+
 def _resolve_member(who: str, tool_context: dict, members: list[dict], users) -> dict:
     """Кого убрать из списка. В отличие от _resolve_target — ищем среди участников:
     по reply/меншену, номеру позиции, username участника, а также @нику/ФИО из ростера."""
@@ -382,14 +390,14 @@ def _resolve_member(who: str, tool_context: dict, members: list[dict], users) ->
         return {"user_id": uniq[0]}
     if len(uniq) > 1:
         return {"error": "ambiguous",
-                "candidates": [str(u) for u in uniq]}
+                "candidates": [_member_label(_member_by_id(members, uid)) for uid in uniq]}
     # @ник / ФИО через ростер ДР
     if who.startswith("@") or " " not in who:
         uid = get_user_id_by_username(who, users)
         if uid is not None:
             return {"user_id": uid}
     found = find_users_by_fullname(who, users)
-    if len(found) == 1:
+    if len(found) == 1 and found[0].user_id is not None:
         return {"user_id": found[0].user_id}
     if len(found) > 1:
         return {"error": "ambiguous",

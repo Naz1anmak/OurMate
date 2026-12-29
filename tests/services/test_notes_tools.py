@@ -594,3 +594,23 @@ async def test_delete_without_title_does_not_pick_latest(store):
     await store.create(chat_id=-100, title="A", author_id=42, formal=False)
     res = await nt.delete_list("", tool_context=_ctx(), store=store)
     assert res["ok"] is False and res["error"] == "not_found"
+
+
+@pytest.mark.asyncio
+async def test_remove_ambiguous_shows_names_not_ids(store):
+    nid = await store.create(chat_id=-100, title="Q", author_id=42, formal=False)
+    await store.add_member(nid, user_id=901, username="masha_a", tg_name="Маша А")
+    await store.add_member(nid, user_id=902, username=None, tg_name="Маша Б")
+    res = await nt.remove_from_list("Q", who="Маша", tool_context=_ctx(), store=store, users=ROSTER)
+    assert res["error"] == "ambiguous"
+    assert res["candidates"] == ["Маша А (@masha_a)", "Маша Б"]
+
+
+@pytest.mark.asyncio
+async def test_add_roster_person_without_id_is_unresolved(store):
+    nid = await store.create(chat_id=-100, title="Q", author_id=42, formal=False)
+    roster = ROSTER + [_ru(None, "Олег", "Безайдишный", None)]
+    res = await nt.add_to_list("Q", who="Безайдишный Олег", tool_context=_ctx(), store=store, users=roster)
+    assert res["ok"] is False and res["error"] == "unresolved"
+    assert res["hint"]
+    assert await store.members(nid) == []
