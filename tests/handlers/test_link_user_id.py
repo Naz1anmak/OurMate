@@ -58,5 +58,5 @@ async def test_only_main_chat_links(monkeypatch, chat_id, expected):
 
     await chat.on_mention_or_reply(SimpleNamespace(
         text=None, bot=None, chat=SimpleNamespace(type="supergroup", id=chat_id),
-        from_user=SimpleNamespace(id=77, username="ivan_i")))
+        from_user=SimpleNamespace(id=77, username="ivan_i")), app=None)
     assert calls == expected

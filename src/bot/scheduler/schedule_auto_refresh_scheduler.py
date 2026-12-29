@@ -18,10 +18,10 @@ logger = logging.getLogger(__name__)
 
 
 class ScheduleAutoRefreshScheduler:
-    def __init__(self, bot: Bot):
+    def __init__(self, bot: Bot, refresher=None, pinned_scheduler=None):
         self.bot = bot
-        self.refresher = None       # инжектится в main.py
-        self.pinned_scheduler = None  # инжектится в main.py (опционально)
+        self.refresher = refresher  # None — автообновление выключено
+        self.pinned_scheduler = pinned_scheduler
         self.scheduler = AsyncIOScheduler(
             timezone=TIMEZONE,
             job_defaults={"misfire_grace_time": 300, "coalesce": True},
@@ -74,7 +74,9 @@ class ScheduleAutoRefreshScheduler:
         self.scheduler.shutdown()
 
 
-def start_schedule_auto_refresh_scheduler(bot: Bot) -> "ScheduleAutoRefreshScheduler":
-    scheduler = ScheduleAutoRefreshScheduler(bot)
+def start_schedule_auto_refresh_scheduler(
+    bot: Bot, refresher=None, pinned_scheduler=None,
+) -> "ScheduleAutoRefreshScheduler":
+    scheduler = ScheduleAutoRefreshScheduler(bot, refresher, pinned_scheduler)
     scheduler.start()
     return scheduler

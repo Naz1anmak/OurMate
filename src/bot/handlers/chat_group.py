@@ -5,6 +5,7 @@ import time
 from aiogram.types import Message
 
 from src.bot.services.context_service import context_service
+from src.bot.services.llm_tools import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
 from src.utils.text_utils import get_first_name_by_user_id
 from src.bot.handlers.chat_context import (
@@ -14,13 +15,10 @@ from src.bot.handlers.chat_context import (
     label_group_speaker,
     build_llm_messages,
 )
-from src.bot.handlers.llm_flow import run_schedule_aware_response, ERROR_NOTICE_PLAIN
+from src.bot.handlers.llm_flow import run_schedule_aware_response
 from src.bot.handlers import access
 
 logger = logging.getLogger(__name__)
-
-# Реестр тулов; инжектится из main.py при старте. None → ошибка инициализации (не норма).
-tool_registry = None
 
 _PROCESSED_GROUP_MESSAGES: dict[tuple[int, int], float] = {}
 _PROCESSED_GROUP_TTL_SECONDS = 300.0
@@ -40,7 +38,8 @@ def _cleanup_processed_group_messages(now_ts: float) -> None:
         _PROCESSED_GROUP_MESSAGES.pop(key, None)
 
 
-async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ctx: dict | None = None):
+async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ctx: dict | None,
+                          tool_registry: ToolRegistry):
     chat_id = message.chat.id
     text = message.text or ""
     text_for_llm = strip_bot_mention(text, bot_username)
@@ -59,7 +58,6 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
 
     user_login = extract_user_login(message, text, bot_username)
     user_name = message.from_user.full_name or str(message.from_user.id)
-    user_login_safe = user_login or user_name
     reply_context_used = bool(
         message.reply_to_message
         and message.reply_to_message.from_user
@@ -88,14 +86,6 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
     messages = build_llm_messages(chat_id, llm_input_text)
 
     # Единственный путь доставки: тул-флоу (стрим + function calling). В группе рефреш/diff включены.
-    if tool_registry is None:
-        logger.warning("GR; tool_registry не инициализирован — отправляю notice для %s", user_login_safe)
-        try:
-            await message.reply(ERROR_NOTICE_PLAIN, parse_mode="HTML")
-        except Exception:
-            pass
-        return
-
     reply_user = None
     if (message.reply_to_message and message.reply_to_message.from_user
             and message.reply_to_message.from_user.id != bot_id):

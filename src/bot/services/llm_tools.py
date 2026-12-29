@@ -42,6 +42,11 @@ class ToolRegistry:
     def register(self, name: str, spec: ToolSpec) -> None:
         self._tools[name] = spec
 
+    def merge(self, other: "ToolRegistry") -> None:
+        """Добавляет все тулы другого реестра."""
+        for name, spec in other.items():
+            self.register(name, spec)
+
     def get(self, name: str) -> Optional[ToolSpec]:
         return self._tools.get(name)
 

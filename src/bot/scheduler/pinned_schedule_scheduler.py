@@ -36,9 +36,9 @@ _EDIT_RETRY_DELAY = 2.0
 
 
 class PinnedScheduleScheduler:
-    def __init__(self, bot: Bot):
+    def __init__(self, bot: Bot, refresher=None):
         self.bot = bot
-        self.refresher = None  # инжектится в setup.py
+        self.refresher = refresher  # None — автообновление выключено
         self.scheduler = AsyncIOScheduler(
             timezone=TIMEZONE,
             job_defaults={

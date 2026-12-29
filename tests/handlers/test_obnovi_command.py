@@ -1,4 +1,5 @@
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
@@ -33,7 +34,7 @@ def ctx_allowed():
 
 
 @pytest.mark.asyncio
-async def test_obnovi_calls_force_refresh_and_pinned_update_now(monkeypatch, ctx_allowed):
+async def test_obnovi_calls_force_refresh_and_pinned_update_now(ctx_allowed):
     refresher = AsyncMock()
     refresher.force_refresh = AsyncMock(return_value=MagicMock(
         updated_groups=["GRP_A"], failed_groups=[], diff_message=None,
@@ -41,35 +42,33 @@ async def test_obnovi_calls_force_refresh_and_pinned_update_now(monkeypatch, ctx
     pinned = AsyncMock()
     pinned.update_now = AsyncMock()
 
-    monkeypatch.setattr("src.bot.handlers.chat_commands.schedule_refresher", refresher)
-    monkeypatch.setattr("src.bot.handlers.chat_commands.pinned_scheduler", pinned)
+    app = SimpleNamespace(schedule_refresher=refresher, pinned_scheduler=pinned)
 
     m = _msg()
-    handled = await handle_public_commands(m, ctx_allowed)
+    handled = await handle_public_commands(m, ctx_allowed, app)
     assert handled is True
     refresher.force_refresh.assert_called_once()
     pinned.update_now.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_obnovi_replies_no_change_when_no_diff(monkeypatch, ctx_allowed):
+async def test_obnovi_replies_no_change_when_no_diff(ctx_allowed):
     refresher = AsyncMock()
     refresher.force_refresh = AsyncMock(return_value=MagicMock(
         updated_groups=["GRP_A"], failed_groups=[], diff_message=None,
     ))
     pinned = AsyncMock()
-    monkeypatch.setattr("src.bot.handlers.chat_commands.schedule_refresher", refresher)
-    monkeypatch.setattr("src.bot.handlers.chat_commands.pinned_scheduler", pinned)
+    app = SimpleNamespace(schedule_refresher=refresher, pinned_scheduler=pinned)
 
     m = _msg()
-    await handle_public_commands(m, ctx_allowed)
+    await handle_public_commands(m, ctx_allowed, app)
     # Найти финальный edit_message_text вызов
     edit_calls = m.bot.edit_message_text.call_args_list
     assert any("не изменилось" in str(c) for c in edit_calls)
 
 
 @pytest.mark.asyncio
-async def test_obnovi_replies_full_fail_with_link(monkeypatch, ctx_allowed):
+async def test_obnovi_replies_full_fail_with_link(ctx_allowed):
     refresher = AsyncMock()
     refresher.force_refresh = AsyncMock(return_value=MagicMock(
         updated_groups=[], failed_groups=["GRP_A"], diff_message=None,
@@ -77,10 +76,10 @@ async def test_obnovi_replies_full_fail_with_link(monkeypatch, ctx_allowed):
     refresher.client = MagicMock()
     refresher.client.public_url = MagicMock(return_value="https://schedule.example/faculty/125/groups/99000?date=2026-5-25")
     refresher.group_ids = {"GRP_A": 99000}
-    monkeypatch.setattr("src.bot.handlers.chat_commands.schedule_refresher", refresher)
+    app = SimpleNamespace(schedule_refresher=refresher, pinned_scheduler=AsyncMock())
 
     m = _msg()
-    await handle_public_commands(m, ctx_allowed)
+    await handle_public_commands(m, ctx_allowed, app)
     edit_calls = m.bot.edit_message_text.call_args_list
     text = " ".join(str(c) for c in edit_calls)
     assert "недоступно" in text

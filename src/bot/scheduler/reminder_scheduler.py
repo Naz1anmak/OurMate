@@ -96,8 +96,3 @@ class ReminderScheduler:
 
     def stop(self) -> None:
         self.scheduler.shutdown()
-
-
-def start_reminder_scheduler(bot: Bot) -> "ReminderScheduler":
-    scheduler = ReminderScheduler(bot)
-    return scheduler

@@ -1,6 +1,7 @@
 """Smoke-тесты callback'ов напоминаний: sub/ok/del/upd, проверка прав."""
 import pytest
 from datetime import datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from src.bot.services.reminder_store import ReminderStore
@@ -63,10 +64,8 @@ async def store(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def sched(monkeypatch):
-    sc = _FakeScheduler()
-    monkeypatch.setattr(cb, "scheduler", sc)
-    return sc
+def sched():
+    return _FakeScheduler()
 
 
 @pytest.fixture(autouse=True)
@@ -84,13 +83,13 @@ async def test_sub_subscribe_then_unsubscribe(store, sched):
 
     # Первый клик → подписан
     q1 = _FakeQuery(f"rem:sub:{rid}", AUTHOR_ID)
-    await cb.on_reminder_callback(q1)
+    await cb.on_reminder_callback(q1, SimpleNamespace(reminder_scheduler=sched))
     assert await store.count_subscribers(rid) == 1
     assert q1.answers == [("Вы подписаны на напоминание", False)]
 
     # Второй клик → отписан
     q2 = _FakeQuery(f"rem:sub:{rid}", AUTHOR_ID)
-    await cb.on_reminder_callback(q2)
+    await cb.on_reminder_callback(q2, SimpleNamespace(reminder_scheduler=sched))
     assert await store.count_subscribers(rid) == 0
     assert q2.answers == [("Вы отписаны от напоминания", False)]
 
@@ -104,7 +103,7 @@ async def test_ok_confirms_draft(store, sched):
         status="draft")
 
     q = _FakeQuery(f"rem:ok:{rid}", AUTHOR_ID)
-    await cb.on_reminder_callback(q)
+    await cb.on_reminder_callback(q, SimpleNamespace(reminder_scheduler=sched))
 
     fresh = await store.get(rid)
     assert fresh["status"] == "pending"
@@ -120,7 +119,7 @@ async def test_del_by_author_cancels(store, sched):
         scope="self", chat_id=AUTHOR_ID, author_id=AUTHOR_ID)
 
     q = _FakeQuery(f"rem:del:{rid}", AUTHOR_ID)
-    await cb.on_reminder_callback(q)
+    await cb.on_reminder_callback(q, SimpleNamespace(reminder_scheduler=sched))
 
     fresh = await store.get(rid)
     assert fresh["status"] == "cancelled"
@@ -136,7 +135,7 @@ async def test_del_forbidden_for_stranger(store, sched):
         scope="chat", chat_id=-100, author_id=AUTHOR_ID)
 
     q = _FakeQuery(f"rem:del:{rid}", STRANGER_ID)
-    await cb.on_reminder_callback(q)
+    await cb.on_reminder_callback(q, SimpleNamespace(reminder_scheduler=sched))
 
     fresh = await store.get(rid)
     assert fresh["status"] == "pending"       # не отменено
@@ -157,7 +156,7 @@ async def test_upd_on_draft_promotes_to_pending(store, sched):
     await store.set_pending_update(rid, text=None, fire_at=new_fire_at)
 
     q = _FakeQuery(f"rem:upd:{rid}", AUTHOR_ID)
-    await cb.on_reminder_callback(q)
+    await cb.on_reminder_callback(q, SimpleNamespace(reminder_scheduler=sched))
 
     fresh = await store.get(rid)
     assert fresh["status"] == "pending"           # был draft — стал pending
@@ -175,7 +174,7 @@ async def test_sub_on_fired_is_rejected(store, sched):
     await store.set_status(rid, "fired")
 
     q = _FakeQuery(f"rem:sub:{rid}", STRANGER_ID)
-    await cb.on_reminder_callback(q)
+    await cb.on_reminder_callback(q, SimpleNamespace(reminder_scheduler=sched))
 
     assert await store.count_subscribers(rid) == 0          # не подписан
     assert q.answers == [("Это событие уже прошло", False)]  # осмысленный тост

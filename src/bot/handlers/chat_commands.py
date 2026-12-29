@@ -1,8 +1,8 @@
 """Обработчики команд для чата (общие для PM и групп)."""
 import logging
 from datetime import datetime, date, timedelta
-from typing import TYPE_CHECKING
 from aiogram.types import Message
+from src.bot.app_context import AppContext
 from src.config.settings import OWNER_CHAT_ID, TIMEZONE
 from src.bot.services.birthday_service import birthday_service
 from src.bot.services.schedule_service import schedule_service
@@ -14,13 +14,6 @@ from src.bot.services.ping_store import ping_store
 from src.bot.services import ping_service
 from src.bot.services.notes_store import notes_store
 from src.bot.services import notes_service
-
-if TYPE_CHECKING:
-    from src.bot.services.schedule_refresher import ScheduleRefresher
-
-# инжектятся из setup.py в Task 17
-schedule_refresher: "ScheduleRefresher | None" = None
-pinned_scheduler = None  # PinnedScheduleScheduler | None
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +85,8 @@ async def handle_subscription_command(message: Message, normalized_text: str) ->
     await message.answer(f"{head}\n\n{hint}", parse_mode="HTML")
     return True
 
-async def handle_public_commands(message: Message, ctx: dict) -> bool:
+async def handle_public_commands(message: Message, ctx: dict, app: AppContext) -> bool:
+    schedule_refresher = app.schedule_refresher
     normalized_text = ctx["normalized_text"]
     text_for_commands = ctx["text_for_commands"]
     is_group_chat = ctx["is_group_chat"]
@@ -277,11 +271,10 @@ async def handle_public_commands(message: Message, ctx: dict) -> bool:
             parse_mode="HTML", disable_web_page_preview=True,
         )
 
-        if pinned_scheduler is not None:
-            try:
-                await pinned_scheduler.update_now()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("pinned.update_now после команды упал: %s", exc)
+        try:
+            await app.pinned_scheduler.update_now()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("pinned.update_now после команды упал: %s", exc)
         return True
 
     return False

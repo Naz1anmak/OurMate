@@ -7,6 +7,7 @@ import logging
 from aiogram.types import Message
 
 from src.bot.services.birthday_service import birthday_service
+from src.bot.app_context import AppContext
 from src.config.settings import CHAT_ID
 from src.models.user import DmState
 from src.bot.handlers.chat_context import build_command_context
@@ -33,13 +34,14 @@ from src.utils.telegram_cache import (
 
 logger = logging.getLogger(__name__)
 
-async def on_mention_or_reply(message: Message):
+async def on_mention_or_reply(message: Message, app: AppContext):
     """
     Обработчик для упоминаний бота и ответов на его сообщения.
     Обрабатывает сообщения в группах и личных чатах.
     
     Args:
         message (Message): Входящее сообщение
+        app (AppContext): Зависимости, собранные при старте
     """
     # Предварительно нормализуем текст (для ЛС-активации)
     normalized_text = message.text.lower().strip() if message.text else ""
@@ -107,7 +109,7 @@ async def on_mention_or_reply(message: Message):
                 else:
                     await handle_ping_command(message)
             else:  # Audience.PUBLIC / GROUP_OR_OWNER → общий роутер команд
-                await handle_public_commands(message, ctx)
+                await handle_public_commands(message, ctx, app)
             return
 
     # Не команда → LLM (только текст).
@@ -115,9 +117,9 @@ async def on_mention_or_reply(message: Message):
         return
 
     if message.chat.type == "private":
-        await handle_private_chat(message, bot_username, bot_info.id, ctx)
+        await handle_private_chat(message, bot_username, bot_info.id, ctx, app.tool_registry)
     else:
-        await handle_group_chat(message, bot_username, bot_info.id, ctx)
+        await handle_group_chat(message, bot_username, bot_info.id, ctx, app.tool_registry)
 
 def register_chat_handlers(dp):
     """

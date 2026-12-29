@@ -242,6 +242,8 @@ OurMate_bot/
 ├── src/                                     # Основной код приложения
 │   ├── bot/                                 # Логика Telegram бота
 │   │   ├── setup.py                         # Сборка Bot/Dispatcher + middleware
+│   │   ├── bootstrap.py                     # Сборка зависимостей: хранилища, планировщики, тулы
+│   │   ├── app_context.py                   # AppContext — зависимости, приходящие в хендлеры
 │   │   ├── handlers/                        # Обработчики сообщений
 │   │   │   ├── chat.py                      # Роутер: триггер-гейт + dispatch PM/GR
 │   │   │   ├── access.py                    # Единый гейтинг доступа (classify/resolve)

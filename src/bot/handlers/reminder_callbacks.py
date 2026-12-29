@@ -5,15 +5,13 @@ from datetime import datetime
 from aiogram import Bot
 from aiogram.types import CallbackQuery
 
+from src.bot.app_context import AppContext
 from src.config.settings import TIMEZONE, OWNER_CHAT_ID
 from src.bot.services.reminder_store import reminder_store
 from src.bot.services import reminder_service as rs
 from src.core.emoji import E
 
 logger = logging.getLogger(__name__)
-
-# Инжектится из main.py при старте (как tool_registry).
-scheduler = None  # type: ignore
 
 
 def _inactive_note(status: str) -> str:
@@ -35,7 +33,7 @@ async def _safe_edit(query: CallbackQuery, text: str, **kw) -> None:
         logger.debug("edit сообщения не удался: %s", exc)
 
 
-async def on_reminder_callback(query: CallbackQuery) -> None:
+async def on_reminder_callback(query: CallbackQuery, app: AppContext) -> None:
     parts = (query.data or "").split(":")
     if len(parts) != 3 or parts[0] != "rem":
         await query.answer()
@@ -72,7 +70,7 @@ async def on_reminder_callback(query: CallbackQuery) -> None:
 
     if action == "ok":      # подтвердить черновик (ЛС)
         await reminder_store.set_status(reminder_id, "pending")
-        scheduler.schedule(reminder_id, rem["fire_at"])
+        app.reminder_scheduler.schedule(reminder_id, rem["fire_at"])
         await _safe_edit(query, rs.render_created(rem, now), parse_mode="HTML")
         await query.answer("Готово")
     elif action == "no":    # отменить черновик
@@ -87,7 +85,7 @@ async def on_reminder_callback(query: CallbackQuery) -> None:
         if status == "draft":
             await reminder_store.set_status(reminder_id, "pending")
         fresh = await reminder_store.get(reminder_id)
-        scheduler.schedule(reminder_id, fresh["fire_at"])
+        app.reminder_scheduler.schedule(reminder_id, fresh["fire_at"])
         await _refresh_card(query.bot, fresh, now)
         await _safe_edit(query, f"{E.CHECK} Обновлено", parse_mode="HTML")
         await query.answer("Обновлено")
@@ -97,7 +95,7 @@ async def on_reminder_callback(query: CallbackQuery) -> None:
         await query.answer()
     elif action == "del":   # подтвердить отмену
         await reminder_store.set_status(reminder_id, "cancelled")
-        scheduler.unschedule(reminder_id)
+        app.reminder_scheduler.unschedule(reminder_id)
         await _safe_edit(query, f"{E.CROSS} Напоминание отменено", parse_mode="HTML")
         await query.answer("Отменено")
     elif action == "keep":  # передумал отменять

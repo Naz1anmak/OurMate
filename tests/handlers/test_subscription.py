@@ -54,7 +54,7 @@ async def test_private_message_keeps_unsubscribed(user, monkeypatch):
     monkeypatch.setattr(chat, "get_cached_bot_info", lambda: None)
     user.subscribed = False
     try:
-        await chat.on_mention_or_reply(_message("привет"))
+        await chat.on_mention_or_reply(_message("привет"), app=None)
     except Stop:
         pass
     assert user.dm_state == DmState.REACHABLE
