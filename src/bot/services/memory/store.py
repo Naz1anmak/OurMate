@@ -158,6 +158,11 @@ class MemoryStore:
         rows = await self._fetch("SELECT * FROM messages WHERE processed = 0 ORDER BY ts, message_id")
         return [_raw(r) for r in rows]
 
+    async def recent(self, since_ts: int) -> list[RawMessage]:
+        """Все сообщения беседы с указанного момента, разобранные тоже."""
+        rows = await self._fetch("SELECT * FROM messages WHERE ts >= ? ORDER BY ts, message_id", (since_ts,))
+        return [_raw(r) for r in rows]
+
     async def search_posts(self, words: Iterable[str], limit: int = 5) -> list[RawMessage]:
         """Посты с любым из слов: сначала те, где совпало больше, потом из темы с таким названием, потом свежие."""
         needles = [norm(w) for w in words if norm(w)]

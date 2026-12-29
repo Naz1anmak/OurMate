@@ -38,6 +38,9 @@ def _content(message: Message) -> str:
     text = message.text or message.caption or ""
     if message.is_topic_message:
         return with_file(text, getattr(message.document or message.video, "file_name", None))
+    # Самого фото бот не видит, но должен знать, что речь о нём.
+    if getattr(message, "photo", None):
+        text = f"[фото] {text}".strip()
     # Без пометки чужие слова припишутся тому, кто переслал.
     return f"[переслано] {text}" if text and message.forward_origin else text
 

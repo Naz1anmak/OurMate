@@ -104,11 +104,18 @@ MEMORY_DB_PATH = _get_env("MEMORY_DB_PATH", "data/memory.db", log_default=False)
 MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 3, cast=int, log_default=False)
 MEMORY_ANALYZE_MINUTE = _get_env("MEMORY_ANALYZE_MINUTE", 30, cast=int, log_default=False)
 MEMORY_RAW_DAYS = _get_env("MEMORY_RAW_DAYS", 7, cast=int, log_default=False)
-# message_thread_id темы объявлений; пусто — объявления не читаем.
 # user_id через запятую: их сообщения не сохраняем и фактов о них не храним.
 MEMORY_EXCLUDE_IDS: frozenset[int] = frozenset(
     int(part) for part in _get_env("MEMORY_EXCLUDE_IDS", "", log_default=False).split(",") if part.strip()
 )
+
+# ===== Влезание в разговор =====
+# Работает только при включённой памяти: сообщения для оценки берутся из неё.
+INTERJECT_ENABLED = _get_env("INTERJECT_ENABLED", "false", log_default=True).strip().lower() == "true"
+# Оценка шутки 0–100, с которой бот её отправляет. Выше — реже и смешнее.
+INTERJECT_THRESHOLD = _get_env("INTERJECT_THRESHOLD", 60, cast=int, log_default=False)
+# Защита от сбоя, а не лимит реплик: в самый шумный день истории проверок было 165.
+INTERJECT_MAX_CHECKS = _get_env("INTERJECT_MAX_CHECKS", 200, cast=int, log_default=False)
 
 # ===== НАСТРОЙКИ ДНЕЙ РОЖДЕНИЯ =====
 # Путь к файлу с данными о днях рождения

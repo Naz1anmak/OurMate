@@ -83,6 +83,8 @@ async def on_mention_or_reply(message: Message, app: AppContext):
     if message.chat.type in ("group", "supergroup") and not access.detect_trigger(
         message, bot_username, bot_info.id
     ):
+        if app.interjector:
+            app.interjector.notice(message)
         return
 
     if ctx:

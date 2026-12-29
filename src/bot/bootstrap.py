@@ -13,6 +13,7 @@ from src.bot.scheduler.reminder_scheduler import ReminderScheduler
 from src.bot.scheduler.schedule_auto_refresh_scheduler import start_schedule_auto_refresh_scheduler
 from src.bot.scheduler.schedule_scheduler import start_schedule_scheduler
 from src.bot.tools.registry import ToolRegistry
+from src.bot.services.interject.service import build_interjector
 from src.bot.services.notes_store import notes_store
 from src.bot.tools.memory_tools import build_memory_registry
 from src.bot.tools.notes_tools import build_notes_registry
@@ -56,6 +57,7 @@ async def build_app_context(bot: Bot) -> AppContext:
         reminder_scheduler=reminder_scheduler,
         pinned_scheduler=pinned_scheduler,
         schedule_refresher=refresher,
+        interjector=build_interjector(bot, tool_registry),
     )
 
 
