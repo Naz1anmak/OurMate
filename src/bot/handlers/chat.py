@@ -23,6 +23,7 @@ from src.bot.handlers.notes_reply import handle_notes_reply
 from src.bot.handlers.owner_commands import handle_owner_command
 from src.bot.handlers import access
 from src.bot.services import ping_service
+from src.bot.services.memory.collector import collect
 from src.bot.handlers.chat_pm import handle_private_chat
 from src.bot.handlers.chat_group import handle_group_chat
 from src.utils.telegram_cache import (
@@ -52,6 +53,7 @@ async def on_mention_or_reply(message: Message, app: AppContext):
     # Только основная беседа: в ней пишут свои, и ник из списка группы принадлежит нужному человеку.
     if message.chat.id == CHAT_ID and message.from_user:
         birthday_service.link_user_id(message.from_user.id, message.from_user.username)
+        await collect(message)
 
     # Инициализируем переменные бота в начале функции
     bot = message.bot
@@ -125,3 +127,4 @@ def register_chat_handlers(dp):
         dp: Диспетчер aiogram
     """
     dp.message.register(on_mention_or_reply)
+    dp.edited_message.register(collect)  # память хранит исправленный текст
