@@ -2,6 +2,7 @@
 Обработчики команд бота.
 Содержит функции для обработки команд типа /start, /help и т.д.
 """
+import html
 import logging
 
 from aiogram import types
@@ -37,7 +38,7 @@ async def cmd_start(message: types.Message):
                 OWNER_CHAT_ID,
                 (
                     f"{E.START} Новый /start\n"
-                    f"От: {message.from_user.full_name} {user_login}\n"
+                    f"От: {html.escape(message.from_user.full_name)} {user_login}\n"
                     f"user_id: {message.from_user.id}"
                 ),
                 parse_mode="HTML",
