@@ -103,7 +103,9 @@ def addressed(messages: Sequence[RawMessage], message_id: int, bot_name: str) ->
     names = [r"бот(?:а|у|ом|е|ик\w*|яра)?", *(re.escape(w.lower()) for w in bot_name.split()[-1:])]
     if re.search(rf"\b(?:{'|'.join(names)})\b", target.text.lower()):
         return True
-    return any(m.user_id == BOT_ID and target.ts - m.ts <= TALK_WITH_BOT for m in messages[max(0, index - 5):index])
+    # Разговор — это когда бот кому-то ответил: поздравления и расписание он пишет всем, без реплая.
+    return any(m.user_id == BOT_ID and m.reply_to_id and target.ts - m.ts <= TALK_WITH_BOT
+               for m in messages[max(0, index - 5):index])
 
 
 async def rate(messages: Sequence[RawMessage], verdict: Verdict, llm: Callable[[str, str], Awaitable[str]]) -> int:

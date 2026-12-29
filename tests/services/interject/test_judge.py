@@ -94,8 +94,13 @@ async def test_no_exact_answer_is_silence(replies):
     ("ботаника", None, False), ("Иван сдал?", None, False), ("ну и что", TS - 60, True), ("ну и что", TS - 3600, False),
 ])
 def test_addressed(text, own_ts, expected):
-    before = [msg(1, ts=own_ts, user_id=j.BOT_ID)] if own_ts else []
+    before = [msg(1, ts=own_ts, user_id=j.BOT_ID, reply_to_id=5)] if own_ts else []
     assert j.addressed([*before, msg(2, text)], 2, "Иван Петрович") is expected
+
+
+def test_announcement_does_not_start_talk_with_bot():
+    """Поздравление или расписание бот пишет всем, а не отвечает кому-то."""
+    assert not j.addressed([msg(1, ts=TS - 60, user_id=j.BOT_ID), msg(2, "ну и что")], 2, "Иван Петрович")
 
 
 @pytest.mark.parametrize("answer,expected", [('{"send": true}', True), ('{"send": false}', False), ("мусор", False)])
