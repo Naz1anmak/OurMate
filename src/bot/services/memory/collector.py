@@ -18,6 +18,12 @@ def member_name(user_id: int, fallback: str) -> str:
     return fallback
 
 
+def roster() -> dict[int, str]:
+    """Люди из списка группы, о которых можно помнить: user_id → имя и фамилия."""
+    return {u.user_id: member_name(u.user_id, u.name) for u in birthday_service.users
+            if u.user_id and u.user_id not in MEMORY_EXCLUDE_IDS}
+
+
 async def collect(message: Message) -> None:
     """Никогда не бросает исключений: сбой памяти не должен мешать боту отвечать."""
     if not MEMORY_ENABLED or message.chat.id != CHAT_ID:

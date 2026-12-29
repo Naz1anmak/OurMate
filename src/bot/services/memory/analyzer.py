@@ -6,7 +6,7 @@ from datetime import datetime
 
 from src.bot.services.birthday_service import birthday_service
 from src.bot.services.llm_service import LLMServiceError, request_json
-from src.bot.services.memory.collector import member_name
+from src.bot.services.memory.collector import member_name, roster
 from src.bot.services.memory.matching import find_mentioned
 from src.bot.services.memory.prompt import ANALYZE_SYSTEM, STATUS_NOTES
 from src.bot.services.memory.store import Fact, MemoryStore, RawMessage, Subject, memory_store
@@ -50,11 +50,6 @@ def parse_ops(raw: str) -> list:
     return ops
 
 
-def _roster() -> dict[int, str]:
-    return {u.user_id: member_name(u.user_id, u.name) for u in birthday_service.users
-            if u.user_id and u.user_id not in MEMORY_EXCLUDE_IDS}
-
-
 def _excluded_names() -> list[str]:
     return [member_name(u.user_id, u.name) for u in birthday_service.users if u.user_id in MEMORY_EXCLUDE_IDS]
 
@@ -74,7 +69,7 @@ def _clean(value, limit: int) -> str | None:
 class MemoryAnalyzer:
     def __init__(self, store: MemoryStore = memory_store,
                  llm: Callable[[str, str], Awaitable[str]] = request_json,
-                 roster: Callable[[], dict[int, str]] = _roster,
+                 roster: Callable[[], dict[int, str]] = roster,
                  excluded_names: Callable[[], list[str]] = _excluded_names,
                  bot_name: str | None = None) -> None:
         self.store = store

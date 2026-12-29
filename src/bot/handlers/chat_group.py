@@ -5,6 +5,7 @@ import time
 from aiogram.types import Message
 
 from src.bot.services.context_service import context_service
+from src.bot.services.memory.context import build_memory_note
 from src.bot.tools.registry import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
 from src.utils.message_log import sender_label
@@ -16,7 +17,7 @@ from src.bot.handlers.chat_context import (
     label_group_speaker,
     build_llm_messages,
 )
-from src.bot.handlers.llm_flow import run_schedule_aware_response
+from src.bot.handlers.llm_flow import inject_system_note, run_schedule_aware_response
 from src.bot.handlers import access
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,13 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
         if ent.type == "text_mention" and ent.user:
             mentioned_users.append({"user_id": ent.user.id, "username": ent.user.username,
                                     "name": ent.user.full_name})
+
+    # Вспоминаем автора, того, кому он отвечает, и всех, кого назвал.
+    replied_text = (message.reply_to_message.text or message.reply_to_message.caption or "") \
+        if message.reply_to_message else ""
+    people = [message.from_user.id, *(u["user_id"] for u in [reply_user, *mentioned_users] if u)]
+    if memory_note := await build_memory_note(chat_id, f"{text_for_llm}\n{replied_text}", people):
+        messages = inject_system_note(messages, memory_note)
 
     tool_context = {
         "allow_refresh": True,

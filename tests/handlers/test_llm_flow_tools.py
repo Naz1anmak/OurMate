@@ -2,7 +2,7 @@ import pytest
 from unittest.mock import AsyncMock
 from src.bot.handlers.llm_flow import (
     send_tool_loop_extras,
-    _inject_system_note,
+    inject_system_note,
     SCHEDULE_PRESENTATION_NOTE,
 )
 
@@ -15,13 +15,13 @@ def _disable_usage_limit(monkeypatch):
     monkeypatch.setattr("src.bot.handlers.llm_flow.enforce_usage_limit", _never_block)
 
 
-def test_inject_system_note_after_leading_system_messages():
+def testinject_system_note_after_leading_system_messages():
     messages = [
         {"role": "system", "content": "персона"},
         {"role": "system", "content": "контекст времени"},
         {"role": "user", "content": "что в субботу?"},
     ]
-    out = _inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
+    out = inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
     assert len(messages) == 3  # исходный список не мутирован
     assert len(out) == 4
     assert out[2] == {"role": "system", "content": SCHEDULE_PRESENTATION_NOTE}

@@ -518,7 +518,7 @@ GROUP_SPEAKERS_NOTE = (
 )
 
 
-def _inject_system_note(messages: list, note: str) -> list:
+def inject_system_note(messages: list, note: str) -> list:
     """Вставляет system-заметку после ведущих system-сообщений, не мутируя исходный список."""
     msgs = list(messages)
     at = 0
@@ -570,18 +570,18 @@ async def run_schedule_aware_response(
     if await enforce_usage_limit(message, tool_context):
         return True  # дневной лимит исчерпан — блок отправлен, LLM не трогаем
     is_group_chat = message.chat.type in ("group", "supergroup")
-    messages = _inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
-    messages = _inject_system_note(messages, WEB_SEARCH_NOTE)
-    messages = _inject_system_note(messages, REMINDER_NOTE)
-    messages = _inject_system_note(messages, NOTES_NOTE)
+    messages = inject_system_note(messages, SCHEDULE_PRESENTATION_NOTE)
+    messages = inject_system_note(messages, WEB_SEARCH_NOTE)
+    messages = inject_system_note(messages, REMINDER_NOTE)
+    messages = inject_system_note(messages, NOTES_NOTE)
     if is_group_chat:
-        messages = _inject_system_note(messages, GROUP_SPEAKERS_NOTE)
+        messages = inject_system_note(messages, GROUP_SPEAKERS_NOTE)
     # Инструкцию про [voice] даём только тем, кому голос реально дойдёт: иначе модель ставит
     # маркер, ответ уходит текстом (should_send_voice), а в контексте следа не остаётся — и дальше
     # она уверяет собеседника, что «отвечает голосом».
     detect_voice = is_voice_enabled() and _voice_audience_allowed(tool_context, is_group_chat)
     if detect_voice:
-        messages = _inject_system_note(messages, VOICE_NOTE)
+        messages = inject_system_note(messages, VOICE_NOTE)
     prefix = f"{first_name}, " if (first_name and not has_context and not is_group_chat) else ""
     renderer = StreamRenderer(message, prefix=prefix, detect_voice=detect_voice)
     await renderer.start(pick_placeholder_variant().text)
