@@ -5,7 +5,7 @@ from aiogram.types import Message
 
 from src.bot.services.birthday_service import birthday_service
 from src.bot.services.memory.store import RawMessage, memory_store
-from src.config.settings import ANNOUNCEMENTS_TOPIC_ID, CHAT_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS
+from src.config.settings import CHAT_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -26,32 +26,44 @@ def roster() -> dict[int, str]:
 
 async def collect_edit(message: Message) -> None:
     """Память хранит исправленный текст."""
-    text = message.text or message.caption
-    if not MEMORY_ENABLED or message.chat.id != CHAT_ID or not text:
+    if not MEMORY_ENABLED or message.chat.id != CHAT_ID or not (text := _content(message)):
         return
     try:
-        await memory_store.edit_message(message.message_id, _marked(message, text))
+        await memory_store.edit_message(message.message_id, text)
     except Exception:  # noqa: BLE001
         logger.exception("память: правка сообщения не сохранена")
 
 
-def _marked(message: Message, text: str) -> str:
+def _content(message: Message) -> str:
+    text = message.text or message.caption or ""
+    if message.is_topic_message:
+        return with_file(text, getattr(message.document or message.video, "file_name", None))
     # Без пометки чужие слова припишутся тому, кто переслал.
-    return f"[переслано] {text}" if message.forward_origin else text
+    return f"[переслано] {text}" if text and message.forward_origin else text
+
+
+def with_file(text: str, file_name: str | None) -> str:
+    """В темах файл часто выкладывают без подписи: по названию его можно найти."""
+    return "\n".join(part for part in (text, f"[файл: {file_name}]" if file_name else "") if part)
+
+
+def _topic_name(message: Message) -> str:
+    # Пост в теме приходит как ответ на служебное сообщение о её создании.
+    created = getattr(message.reply_to_message, "forum_topic_created", None)
+    return created.name if created else ""
 
 
 async def collect(message: Message) -> None:
     """Никогда не бросает исключений: сбой памяти не должен мешать боту отвечать."""
     if not MEMORY_ENABLED or message.chat.id != CHAT_ID:
         return
-    text = message.text or message.caption
+    text = _content(message)
     user = message.from_user
-    if not text or user is None:
+    if not text or user is None or user.is_bot:
         return
 
     in_topic = bool(message.is_topic_message)
-    is_announcement = in_topic and message.message_thread_id == ANNOUNCEMENTS_TOPIC_ID
-    if not is_announcement and (in_topic or user.is_bot or message.sender_chat or user.id in MEMORY_EXCLUDE_IDS):
+    if not in_topic and (message.sender_chat or user.id in MEMORY_EXCLUDE_IDS):
         return
 
     reply = message.reply_to_message
@@ -60,12 +72,14 @@ async def collect(message: Message) -> None:
         ts=int(message.date.timestamp()),
         user_id=user.id,
         name=member_name(user.id, user.full_name),
-        text=_marked(message, text),
+        text=text,
         reply_to_id=reply.message_id if reply else None,
+        topic=_topic_name(message),
+        thread_id=message.message_thread_id if in_topic else None,
     )
     try:
-        if is_announcement:
-            await memory_store.save_announcement(raw)
+        if in_topic:
+            await memory_store.save_post(raw)
         else:
             await memory_store.save_message(raw)
     except Exception:  # noqa: BLE001

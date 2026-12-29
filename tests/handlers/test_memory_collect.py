@@ -18,7 +18,6 @@ async def store(tmp_path, monkeypatch):
     monkeypatch.setattr(collector, "memory_store", s)
     monkeypatch.setattr(collector, "MEMORY_ENABLED", True)
     monkeypatch.setattr(collector, "CHAT_ID", MAIN)
-    monkeypatch.setattr(collector, "ANNOUNCEMENTS_TOPIC_ID", TOPIC)
     monkeypatch.setattr(collector, "MEMORY_EXCLUDE_IDS", frozenset({99}))
     monkeypatch.setattr(collector.birthday_service, "users",
                         [SimpleNamespace(user_id=1, name="Анна Петровна", last_name="Иванова",
@@ -30,7 +29,8 @@ def message(**kw):
     user = kw.pop("user", SimpleNamespace(id=1, is_bot=False, full_name="anya ✨"))
     base = dict(message_id=1, date=datetime(2026, 1, 1, tzinfo=timezone.utc), chat=SimpleNamespace(id=MAIN),
                 from_user=user, sender_chat=None, text="привет", caption=None, is_topic_message=None,
-                message_thread_id=None, reply_to_message=None, forward_origin=None)
+                message_thread_id=None, reply_to_message=None, forward_origin=None,
+                document=None, video=None)
     return SimpleNamespace(**{**base, **kw})
 
 
@@ -63,7 +63,6 @@ async def test_edit_updates_text(store):
     {"chat": SimpleNamespace(id=-200)},
     {"user": SimpleNamespace(id=3, is_bot=True, full_name="Bot")},
     {"user": SimpleNamespace(id=99, is_bot=False, full_name="X")},
-    {"is_topic_message": True, "message_thread_id": 50},
     {"text": None},
     {"user": None},
 ])
@@ -78,10 +77,29 @@ async def test_disabled(store, monkeypatch):
     assert await store.pending() == []
 
 
-async def test_announcement_goes_to_own_table(store):
-    await collector.collect(message(is_topic_message=True, message_thread_id=TOPIC, text="Оплата до 15"))
+def post(**kw):
+    return message(is_topic_message=True, message_thread_id=TOPIC, **kw)
+
+
+async def test_topic_post_goes_to_own_table_with_topic_name(store):
+    root = SimpleNamespace(message_id=TOPIC, forum_topic_created=SimpleNamespace(name="Физика"))
+    await collector.collect(post(text="Зачёт 15 числа", reply_to_message=root))
+    # Ответ на другой пост: названия темы в апдейте нет, берём известное.
+    await collector.collect(post(message_id=5, text="Перенесли", reply_to_message=SimpleNamespace(message_id=1)))
     assert await store.pending() == []
-    assert len(await store.search_announcements(["оплата"])) == 1
+    assert {(p.message_id, p.topic, p.thread_id) for p in await store.search_posts(["физик"])} == {
+        (1, "Физика", TOPIC), (5, "Физика", TOPIC)}
+
+
+async def test_file_without_caption_is_a_post(store):
+    await collector.collect(post(text=None, document=SimpleNamespace(file_name="Итоги.xlsx")))
+    await collector.collect_edit(post(text=None, caption="Новые", document=SimpleNamespace(file_name="Итоги.xlsx")))
+    assert [p.text for p in await store.search_posts(["итоги"])] == ["Новые\n[файл: Итоги.xlsx]"]
+
+
+async def test_bots_do_not_post(store):
+    await collector.collect(post(user=SimpleNamespace(id=3, is_bot=True, full_name="Bot")))
+    assert await store.search_posts(["привет"]) == []
 
 
 async def test_edit_of_unknown_message_is_ignored(store):

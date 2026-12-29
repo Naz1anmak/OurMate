@@ -105,7 +105,6 @@ MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 3, cast=int, log_default=F
 MEMORY_ANALYZE_MINUTE = _get_env("MEMORY_ANALYZE_MINUTE", 30, cast=int, log_default=False)
 MEMORY_RAW_DAYS = _get_env("MEMORY_RAW_DAYS", 7, cast=int, log_default=False)
 # message_thread_id темы объявлений; пусто — объявления не читаем.
-ANNOUNCEMENTS_TOPIC_ID = int(_get_env("ANNOUNCEMENTS_TOPIC_ID", "", log_default=False).strip() or 0) or None
 # user_id через запятую: их сообщения не сохраняем и фактов о них не храним.
 MEMORY_EXCLUDE_IDS: frozenset[int] = frozenset(
     int(part) for part in _get_env("MEMORY_EXCLUDE_IDS", "", log_default=False).split(",") if part.strip()

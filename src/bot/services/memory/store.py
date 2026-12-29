@@ -1,4 +1,4 @@
-"""SQLite-слой памяти беседы (aiosqlite): сообщения для анализа, факты и объявления."""
+"""SQLite-слой памяти беседы (aiosqlite): сообщения для анализа, факты и посты тем."""
 import json
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
@@ -28,12 +28,14 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);
 
-CREATE TABLE IF NOT EXISTS announcements (
+CREATE TABLE IF NOT EXISTS posts (       -- темы беседы: объявления, предметы; хранятся дословно
     message_id INTEGER PRIMARY KEY,
     ts         INTEGER NOT NULL,
     user_id    INTEGER NOT NULL,
     name       TEXT    NOT NULL,
-    text       TEXT    NOT NULL
+    text       TEXT    NOT NULL,
+    topic      TEXT    NOT NULL DEFAULT '',
+    thread_id  INTEGER                  -- NULL у импорта из прежней беседы
 );
 
 CREATE TABLE IF NOT EXISTS subjects (
@@ -67,6 +69,8 @@ class RawMessage:
     name: str
     text: str
     reply_to_id: int | None = None
+    topic: str = ""
+    thread_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -96,9 +100,7 @@ def _subject(row: aiosqlite.Row) -> Subject:
 
 
 def _raw(row: aiosqlite.Row) -> RawMessage:
-    keys = row.keys()
-    return RawMessage(row["message_id"], row["ts"], row["user_id"], row["name"], row["text"],
-                      row["reply_to_id"] if "reply_to_id" in keys else None)
+    return RawMessage(**{k: row[k] for k in row.keys() if k != "processed"})
 
 
 def _marks(items: Collection) -> str:
@@ -117,7 +119,7 @@ class MemoryStore:
             await db.executescript(_SCHEMA)
             await db.commit()
 
-    # --- сообщения и объявления ---
+    # --- сообщения и посты тем ---
 
     async def save_message(self, m: RawMessage) -> None:
         """Повтор с тем же ID — правка сообщения: меняем текст, отметку об анализе не трогаем."""
@@ -137,16 +139,18 @@ class MemoryStore:
     async def edit_message(self, message_id: int, text: str) -> None:
         """Правка сохранённого. Удалённое чисткой не возвращаем, иначе его разберут второй раз."""
         async with self._db() as db:
-            for table in ("messages", "announcements"):
+            for table in ("messages", "posts"):
                 await db.execute(f"UPDATE {table} SET text = ? WHERE message_id = ?", (text, message_id))
             await db.commit()
 
-    async def save_announcement(self, m: RawMessage) -> None:
+    async def save_post(self, m: RawMessage) -> None:
+        """Название темы Telegram присылает не всегда, поэтому пустое берём из прошлых постов."""
         async with self._db() as db:
             await db.execute(
-                "INSERT INTO announcements (message_id, ts, user_id, name, text) VALUES (?, ?, ?, ?, ?) "
+                "INSERT INTO posts (message_id, ts, user_id, name, text, topic, thread_id) VALUES (?, ?, ?, ?, ?, "
+                "COALESCE(NULLIF(?, ''), (SELECT topic FROM posts WHERE thread_id = ? AND topic != '' LIMIT 1), ''), ?) "
                 "ON CONFLICT(message_id) DO UPDATE SET text = excluded.text",
-                (m.message_id, m.ts, m.user_id, m.name, m.text))
+                (m.message_id, m.ts, m.user_id, m.name, m.text, m.topic, m.thread_id, m.thread_id))
             await db.commit()
 
     async def pending(self) -> list[RawMessage]:
@@ -154,18 +158,19 @@ class MemoryStore:
         rows = await self._fetch("SELECT * FROM messages WHERE processed = 0 ORDER BY ts, message_id")
         return [_raw(r) for r in rows]
 
-    async def search_announcements(self, words: Iterable[str], limit: int = 5) -> list[RawMessage]:
-        """Объявления с любым из слов: сначала те, где совпало больше, потом свежие."""
+    async def search_posts(self, words: Iterable[str], limit: int = 5) -> list[RawMessage]:
+        """Посты с любым из слов: сначала те, где совпало больше, потом из темы с таким названием, потом свежие."""
         needles = [norm(w) for w in words if norm(w)]
-        # LIKE в SQLite не понимает регистр кириллицы, а объявлений единицы в месяц — ищем в Python.
-        rows = await self._fetch("SELECT * FROM announcements")
+        # LIKE в SQLite не понимает регистр кириллицы, а постов единицы в месяц — ищем в Python.
+        rows = await self._fetch("SELECT * FROM posts")
         scored = []
         for row in rows:
-            score = sum(n in norm(row["text"]) for n in needles)
+            topic, text = norm(row["topic"]), norm(row["text"])
+            score = sum(n in topic or n in text for n in needles)
             if score:
-                scored.append((score, row["ts"], _raw(row)))
-        scored.sort(key=lambda item: item[:2], reverse=True)
-        return [m for _, _, m in scored[:limit]]
+                scored.append((score, sum(n in topic for n in needles), row["ts"], _raw(row)))
+        scored.sort(key=lambda item: item[:3], reverse=True)
+        return [item[3] for item in scored[:limit]]
 
     async def _fetch(self, sql: str, args: Iterable = ()) -> list[aiosqlite.Row]:
         async with self._db() as db:

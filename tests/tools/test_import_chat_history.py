@@ -91,10 +91,21 @@ async def test_limit_chunks_keeps_rest(tmp_path, monkeypatch):
     assert len(await store.pending()) == 2
 
 
-async def test_announcements_do_not_call_model(tmp_path, monkeypatch):
-    path = tmp_path / "ann.json"
-    path.write_text(json.dumps(export(1, item(1, 100, "Оплата до 15"))))
-    await imp.main(["--db", str(tmp_path / "m.db"), "--announcements", str(path)])
+async def test_topics_do_not_call_model(tmp_path, monkeypatch):
+    created = {"id": 7, "type": "service", "action": "topic_created", "date_unixtime": "90"}
+    archive = export(1, created, item(8, 100, "ФИЗИКА"), item(9, 101, "Зачёт устный"),
+                     {**item(10, 102, ""), "file_name": "Итоги.xlsx"}, item(11, 103, "БЖД"), item(12, 104, "Лаба"))
+    old = export(2, {**created, "id": 3}, item(9, 50, "Оплата до 15"))
+    paths = []
+    for name, data in (("Архив", archive), ("Важное", old)):
+        paths.append(tmp_path / f"{name}.json")
+        paths[-1].write_text(json.dumps({**data, "name": name}))
+    await imp.main(["--db", str(tmp_path / "m.db"), "--topics", *map(str, paths)])
     store = MemoryStore(str(tmp_path / "m.db"))
-    assert len(await store.search_announcements(["оплата"])) == 1
+    posts = await store.search_posts(["архив", "важное"], limit=9)
+    assert {(p.message_id, p.topic, p.thread_id, p.text) for p in posts} == {
+        (9, "Архив", 7, "ФИЗИКА\nЗачёт устный"), (10, "Архив", 7, "ФИЗИКА\n[файл: Итоги.xlsx]"),
+        (12, "Архив", 7, "БЖД\nЛаба"),
+        (-1_000_000_009, "Важное", None, "Оплата до 15"),   # другая беседа: ссылки на пост не будет
+    }
     assert await store.message_count() == 0

@@ -1,4 +1,6 @@
 """Хранилище памяти: операции над фактами, чистка и запреты."""
+from dataclasses import replace
+
 import pytest
 
 from tests.services.memory.conftest import DAY, NOW, add, msg
@@ -140,12 +142,18 @@ async def test_forget_people_removes_facts_and_messages(store):
     assert [f.text for f in await all_facts(store)] == ["б"]
 
 
-async def test_search_announcements_case_insensitive_cyrillic(store):
-    await store.save_announcement(msg(1, "ОПЛАТА за семестр до 15 числа", ts=NOW - DAY))
-    await store.save_announcement(msg(2, "Сбор у входа"))
-    await store.save_announcement(msg(3, "оплатить можно онлайн"))
-    found = await store.search_announcements(["оплат"])
+async def test_search_posts_case_insensitive_cyrillic(store):
+    await store.save_post(msg(1, "ОПЛАТА за семестр до 15 числа", ts=NOW - DAY))
+    await store.save_post(msg(2, "Сбор у входа"))
+    await store.save_post(msg(3, "оплатить можно онлайн"))
+    found = await store.search_posts(["оплат"])
     assert [m.message_id for m in found] == [3, 1]
+
+
+async def test_search_prefers_the_topic_of_the_subject(store):
+    await store.save_post(replace(msg(1, "Как сдавать: защита", ts=NOW - DAY), topic="Вёрстка", thread_id=10))
+    await store.save_post(replace(msg(2, "Верстка переносится, защита позже"), topic="Объявления", thread_id=2))
+    assert [m.message_id for m in await store.search_posts(["верстк", "защит"])] == [1, 2]
 
 
 def _about(name, text, kind="teacher"):

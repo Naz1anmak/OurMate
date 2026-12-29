@@ -1,4 +1,4 @@
-"""Тулы памяти беседы: правка памяти о себе и поиск по объявлениям."""
+"""Тулы памяти беседы: правка памяти о себе и поиск по темам."""
 import time
 from datetime import datetime
 from html import escape
@@ -7,12 +7,13 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from src.bot.services.memory.collector import member_name, roster
 from src.bot.services.memory.matching import find_mentioned
-from src.bot.services.memory.store import Subject, memory_store
+from src.bot.services.memory.store import RawMessage, Subject, memory_store
 from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.core.emoji import E
-from src.config.settings import ANNOUNCEMENTS_TOPIC_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE
+from src.config.settings import CHAT_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE
 
 MAX_FACT_CHARS = 300
+MAX_POST_CHARS = 3500
 
 
 def _forget_keyboard(fact_id: int, user_id: int) -> InlineKeyboardMarkup:
@@ -67,17 +68,26 @@ async def update_my_memory(action: str = "", text: str | None = None, fact_id: i
     return {"ok": True} if done else {"error": "not_found"}
 
 
-async def search_announcements(words: list[str] | None = None, *, tool_context: dict, **_ignored) -> dict:
+def _post(m: RawMessage) -> dict:
+    link = "нет: пост из прежней беседы"
+    if m.thread_id:
+        link = f"https://t.me/c/{str(CHAT_ID).removeprefix('-100')}/{m.thread_id}/{m.message_id}"
+    return {
+        "date": datetime.fromtimestamp(m.ts, TIMEZONE).strftime("%d.%m.%Y"),
+        "topic": m.topic,
+        "author": m.name,
+        "text": m.text if len(m.text) <= MAX_POST_CHARS else m.text[:MAX_POST_CHARS] + "…",
+        "link": link,
+    }
+
+
+async def search_topics(words: list[str] | None = None, *, tool_context: dict, **_ignored) -> dict:
     if not tool_context.get("is_group_main"):
         return {"error": "chat_only"}
-    found = await memory_store.search_announcements([w for w in words or [] if isinstance(w, str)])
+    found = await memory_store.search_posts([w for w in words or [] if isinstance(w, str)])
     return {
         "today": datetime.now(TIMEZONE).strftime("%d.%m.%Y"),
-        "announcements": [{
-            "date": datetime.fromtimestamp(m.ts, TIMEZONE).strftime("%d.%m.%Y"),
-            "author": m.name,
-            "text": m.text,
-        } for m in found],
+        "posts": [_post(m) for m in found],
     }
 
 
@@ -105,21 +115,26 @@ UPDATE_MY_MEMORY_SCHEMA = {
     },
 }
 
-SEARCH_ANNOUNCEMENTS_SCHEMA = {
+SEARCH_TOPICS_SCHEMA = {
     "type": "function",
     "function": {
-        "name": "search_announcements",
+        "name": "search_topics",
         "description": (
-            "Ищет по объявлениям беседы за всё время: оплата, документы, сборы, собрания, практика. Вызывай на "
-            "вопросы вроде «когда оплата за семестр». Всегда называй дату объявления. Если оно не из текущего "
-            "семестра, скажи, что так было тогда-то, и посоветуй уточнить: старую дату за нынешнюю не выдавай."
+            "Ищет по темам беседы: объявления (оплата, документы, сборы) и темы предметов — преподаватель, его "
+            "контакты, ссылка на курс, за что ставят оценку, как проходит защита и экзамен, файлы и записи; тема "
+            "«Архив» — предметы прошлых семестров. Вызывай на «когда оплата за семестр», «как сдавать <предмет>», "
+            "«какая почта у препода», «где запись». Ответь на сам вопрос в 1–3 предложениях и дай link того "
+            "самого поста, откуда взят ответ (нет ссылки — ответь без неё, чужую не подставляй): остальное прочтут "
+            "там, весь пост не пересказывай. Если важно, когда это написано, назови дату. "
+            "Объявление не из текущего семестра — скажи, что так было тогда-то, и посоветуй уточнить: старую "
+            "дату за нынешнюю не выдавай. Ничего не нашлось — так и скажи, не придумывай."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "words": {
                     "type": "array", "items": {"type": "string"},
-                    "description": "2–5 основ слов без окончаний, с синонимами: [\"оплат\", \"семестр\", \"квитанц\"].",
+                    "description": "2–5 основ слов без окончаний, с синонимами: [\"оплат\", \"семестр\", \"квитанц\"], [\"верстк\", \"защит\"].",
                 },
             },
             "required": ["words"],
@@ -132,7 +147,5 @@ def build_memory_registry() -> ToolRegistry:
     registry = ToolRegistry()
     if MEMORY_ENABLED:
         registry.register("update_my_memory", ToolSpec(schema=UPDATE_MY_MEMORY_SCHEMA, func=update_my_memory))
-        if ANNOUNCEMENTS_TOPIC_ID:
-            registry.register("search_announcements",
-                              ToolSpec(schema=SEARCH_ANNOUNCEMENTS_SCHEMA, func=search_announcements))
+        registry.register("search_topics", ToolSpec(schema=SEARCH_TOPICS_SCHEMA, func=search_topics))
     return registry

@@ -20,7 +20,7 @@ async def store(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("call", [
     lambda ctx: mt.update_my_memory(action="add", text="а", tool_context=ctx),
-    lambda ctx: mt.search_announcements(words=["оплата"], tool_context=ctx),
+    lambda ctx: mt.search_topics(words=["оплата"], tool_context=ctx),
 ])
 @pytest.mark.parametrize("ctx", [{"user_id": 1}, {"is_group_main": False, "user_id": 1}])
 async def test_only_main_chat(store, call, ctx):
@@ -60,20 +60,22 @@ async def test_own_edit_keeps_known_name(store):
     assert (await store.subjects())[0].name == "Анна Иванова"
 
 
-async def test_announcement_has_date(store):
-    await store.save_announcement(RawMessage(1, 1736899200, 5, "Староста", "Оплата до 20 числа"))
-    got = await mt.search_announcements(words=["оплат"], tool_context=MAIN)
-    assert got["announcements"] == [{"date": "15.01.2025", "author": "Староста", "text": "Оплата до 20 числа"}]
+async def test_post_has_date_topic_and_link(store, monkeypatch):
+    monkeypatch.setattr(mt, "CHAT_ID", -1001234)
+    await store.save_post(RawMessage(9, 1736899200, 5, "Староста", "Оплата до 20 числа", topic="Важное", thread_id=2))
+    await store.save_post(RawMessage(-9, 1736899100, 5, "Староста", "Оплата" + "." * 5000, topic="Важное"))
+    first, second = (await mt.search_topics(words=["оплат"], tool_context=MAIN))["posts"]
+    assert first == {"date": "15.01.2025", "topic": "Важное", "author": "Староста", "text": "Оплата до 20 числа",
+                     "link": "https://t.me/c/1234/2/9"}
+    assert "нет" in second["link"]    # без явного «нет» модель давала ссылку на чужой пост
+    assert len(second["text"]) <= mt.MAX_POST_CHARS + 1
 
 
 async def test_registry_empty_when_disabled(monkeypatch):
     monkeypatch.setattr(mt, "MEMORY_ENABLED", False)
     assert mt.build_memory_registry().schemas() == []
     monkeypatch.setattr(mt, "MEMORY_ENABLED", True)
-    monkeypatch.setattr(mt, "ANNOUNCEMENTS_TOPIC_ID", None)
-    assert [n for n, _ in mt.build_memory_registry().items()] == ["update_my_memory"]
-    monkeypatch.setattr(mt, "ANNOUNCEMENTS_TOPIC_ID", 2)
-    assert len(mt.build_memory_registry().schemas()) == 2
+    assert [n for n, _ in mt.build_memory_registry().items()] == ["update_my_memory", "search_topics"]
 
 
 async def test_list_shows_all_own_facts(store):

@@ -12,7 +12,7 @@ from datetime import datetime
 
 from src.bot.services.llm_service import request_json
 from src.bot.services.memory.analyzer import CHUNK_CHARS, MemoryAnalyzer
-from src.bot.services.memory.collector import member_name
+from src.bot.services.memory.collector import member_name, with_file
 from src.bot.services.memory.store import MemoryStore, RawMessage
 from src.config.settings import MEMORY_EXCLUDE_IDS, TIMEZONE, TOKEN
 
@@ -48,26 +48,45 @@ def parse_export(data: dict, skip_ids: frozenset[int] = frozenset()) -> list[Raw
     return result
 
 
-def merge_exports(exports: list[dict], skip_ids: frozenset[int] = frozenset()) -> list[RawMessage]:
+def parse_topic(data: dict, _skip_ids: frozenset[int] = frozenset()) -> list[RawMessage]:
+    """Посты одной темы. Строка из одних заглавных — заголовок раздела: он дописывается к постам под ним."""
+    thread_id = next((m["id"] for m in data["messages"] if m.get("action") == "topic_created"), None)
+    result, section = [], ""
+    for item in data["messages"]:
+        text = with_file(_text(item.get("text", "")).strip(), item.get("file_name"))
+        if item["type"] != "message" or not text:
+            continue
+        if text.isupper() and "\n" not in text and len(text) < 80:
+            section = f"{text}\n"
+            continue
+        user_id = int("".join(filter(str.isdigit, str(item.get("from_id") or ""))) or 0)
+        result.append(RawMessage(item["id"], int(item["date_unixtime"]), user_id,
+                                 member_name(user_id, item.get("from") or "Без имени"), section + text,
+                                 topic=data.get("name") or "", thread_id=thread_id))
+    return result
+
+
+def merge_exports(exports: list[dict], skip_ids: frozenset[int] = frozenset(), parse=parse_export) -> list[RawMessage]:
     """Все беседы одной лентой по времени. Настоящие ID остаются у самой свежей беседы."""
     by_chat: dict[int, list[RawMessage]] = {}
     for data in exports:
-        by_chat.setdefault(data["id"], []).extend(parse_export(data, skip_ids))
+        by_chat.setdefault(data["id"], []).extend(parse(data, skip_ids))
     chats = sorted((m for m in by_chat.values() if m), key=lambda ms: max(m.ts for m in ms), reverse=True)
     merged = list(chats[0]) if chats else []
     for number, messages in enumerate(chats[1:], 1):
         def shift(message_id: int | None, base: int = number * _CHAT_ID_STEP) -> int | None:
             return None if message_id is None else -(base + message_id)
-        merged += [replace(m, message_id=shift(m.message_id), reply_to_id=shift(m.reply_to_id)) for m in messages]
+        merged += [replace(m, message_id=shift(m.message_id), reply_to_id=shift(m.reply_to_id), thread_id=None)
+                   for m in messages]
     return sorted(merged, key=lambda m: (m.ts, m.message_id))
 
 
-def _load(paths: list[str], skip_ids: frozenset[int]) -> list[RawMessage]:
+def _load(paths: list[str], skip_ids: frozenset[int], parse) -> list[RawMessage]:
     exports = []
     for path in paths:
         with open(path, encoding="utf-8") as file:
             exports.append(json.load(file))
-    return merge_exports(exports, skip_ids)
+    return merge_exports(exports, skip_ids, parse)
 
 
 def _timestamp(value: str) -> int:
@@ -80,7 +99,7 @@ async def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--from", dest="since", type=_timestamp, default=0, help="с даты ГГГГ-ММ-ДД")
     parser.add_argument("--to", dest="until", type=_timestamp, default=2**62, help="до даты, не включая")
     parser.add_argument("--limit-chunks", type=int, default=None)
-    parser.add_argument("--announcements", action="store_true", help="файлы — тема объявлений, без запросов к модели")
+    parser.add_argument("--topics", action="store_true", help="файлы — темы беседы, без запросов к модели")
     parser.add_argument("--skip-ids", type=lambda v: [int(i) for i in v.split(",")], default=[],
                         help="user_id чужих ботов через запятую")
     parser.add_argument("--bot-name", help="как зовут нашего бота в беседе")
@@ -89,12 +108,13 @@ async def main(argv: list[str] | None = None) -> None:
 
     store = MemoryStore(args.db)
     await store.init()
-    messages = [m for m in _load(args.exports, frozenset(args.skip_ids)) if args.since <= m.ts < args.until]
+    messages = [m for m in _load(args.exports, frozenset(args.skip_ids),
+                                 parse_topic if args.topics else parse_export) if args.since <= m.ts < args.until]
 
-    if args.announcements:
+    if args.topics:
         for m in messages:
-            await store.save_announcement(m)
-        logger.info("объявлений сохранено: %s", len(messages))
+            await store.save_post(m)
+        logger.info("постов сохранено: %s", len(messages))
         return
 
     if await store.subjects() and not await store.message_count():
