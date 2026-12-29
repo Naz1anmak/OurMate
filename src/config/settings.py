@@ -96,6 +96,19 @@ PING_COOLDOWN_SECONDS = _get_env("PING_COOLDOWN_SECONDS", 300, cast=int, log_def
 NOTES_DB_PATH = _get_env("NOTES_DB_PATH", "data/notes.db", log_default=True)
 NOTES_RETENTION_DAYS = _get_env("NOTES_RETENTION_DAYS", 30, cast=int, log_default=True)
 
+# ===== Память беседы =====
+# Выключена — сообщения не сохраняются, запросов к модели нет, в ответах память не участвует.
+MEMORY_ENABLED = _get_env("MEMORY_ENABLED", "false", log_default=True).strip().lower() == "true"
+MEMORY_DB_PATH = _get_env("MEMORY_DB_PATH", "data/memory.db", log_default=False)
+MEMORY_ANALYZE_HOUR = _get_env("MEMORY_ANALYZE_HOUR", 4, cast=int, log_default=False)
+MEMORY_RAW_DAYS = _get_env("MEMORY_RAW_DAYS", 7, cast=int, log_default=False)
+# message_thread_id темы объявлений; пусто — объявления не читаем.
+ANNOUNCEMENTS_TOPIC_ID = int(_get_env("ANNOUNCEMENTS_TOPIC_ID", "", log_default=False).strip() or 0) or None
+# user_id через запятую: их сообщения не сохраняем и фактов о них не храним.
+MEMORY_EXCLUDE_IDS: frozenset[int] = frozenset(
+    int(part) for part in _get_env("MEMORY_EXCLUDE_IDS", "", log_default=False).split(",") if part.strip()
+)
+
 # ===== НАСТРОЙКИ ДНЕЙ РОЖДЕНИЯ =====
 # Путь к файлу с данными о днях рождения
 # По умолчанию ищем файл birthdays.json в папке data относительно корня проекта
