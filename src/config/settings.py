@@ -18,6 +18,16 @@ def _get_env(name: str, default=None, cast=None, log_default: bool = False):
         return cast(val)
     return val
 
+def _require_env(name: str, cast=str):
+    """Обязательная переменная: без неё бот не запустится — называем её вместо стектрейса."""
+    val = (os.getenv(name) or "").strip()
+    if not val:
+        raise SystemExit(f"[CONFIG] Не задана обязательная переменная {name} (см. .env.example)")
+    try:
+        return cast(val)
+    except ValueError:
+        raise SystemExit(f"[CONFIG] Неверное значение {name}: ожидается число") from None
+
 # Загружаем переменные окружения из файла .env
 load_dotenv()
 
@@ -26,13 +36,13 @@ ENV = _get_env("ENV", "dev", log_default=True)
 
 # ===== TELEGRAM НАСТРОЙКИ =====
 # Токен бота из BotFather
-TOKEN = os.getenv("BOT_TOKEN")
+TOKEN = _require_env("BOT_TOKEN")
 
 # ID чата владельца для личных уведомлений
-OWNER_CHAT_ID = int(os.getenv("OWNER_CHAT_ID"))
+OWNER_CHAT_ID = _require_env("OWNER_CHAT_ID", cast=int)
 
 # ID группы для отправки поздравлений
-CHAT_ID = int(os.getenv("CHAT_ID"))
+CHAT_ID = _require_env("CHAT_ID", cast=int)
 
 # Опциональный прокси для Telegram Bot API (пример: login:password@host:port или host:port)
 TELEGRAM_PROXY_URL = _get_env("TELEGRAM_PROXY_URL", "", log_default=False).strip()

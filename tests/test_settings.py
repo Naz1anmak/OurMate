@@ -84,3 +84,22 @@ def test_birthday_probe_delay_default(monkeypatch):
     monkeypatch.delenv("BIRTHDAY_PROBE_DELAY_SEC", raising=False)
     s = reload_settings(monkeypatch)
     assert s.BIRTHDAY_PROBE_DELAY_SEC == 0.1
+
+
+@pytest.mark.parametrize("name", ["BOT_TOKEN", "OWNER_CHAT_ID", "CHAT_ID"])
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_missing_required_setting_is_named(monkeypatch, name, value):
+    for key, ok in {"BOT_TOKEN": "1:x", "OWNER_CHAT_ID": "1", "CHAT_ID": "-1"}.items():
+        monkeypatch.setenv(key, ok)
+    if value is None:
+        monkeypatch.delenv(name)
+    else:
+        monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match=name):
+        importlib.reload(settings_mod)
+
+
+def test_non_numeric_chat_id_is_named(monkeypatch):
+    monkeypatch.setenv("CHAT_ID", "@group")
+    with pytest.raises(SystemExit, match="CHAT_ID"):
+        importlib.reload(settings_mod)
