@@ -22,6 +22,8 @@ from src.config.settings import (
     PINNED_SCHEDULE_UPDATE_MINUTE,
     PINNED_SCHEDULE_MESSAGE_FILE,
     PINNED_SCHEDULE_DAYS_AHEAD,
+    SCHEDULE_AUTO_REFRESH_HOURS,
+    SCHEDULE_AUTO_UPDATE_ENABLED,
 )
 from src.bot.services.schedule_service import schedule_service, ScheduleEvent
 from src.core.emoji import E
@@ -58,8 +60,10 @@ class PinnedScheduleScheduler:
             logger.info("Закреп расписания: отключено в конфиге")
             return
 
+        # Портал проверяется днём отдельно; здесь остаётся перерисовать «сегодня» и «завтра».
+        checked_by_day = SCHEDULE_AUTO_UPDATE_ENABLED and SCHEDULE_AUTO_REFRESH_HOURS
         self.scheduler.add_job(
-            self._cron_job,
+            self.update_now if checked_by_day else self._cron_job,
             CronTrigger(
                 hour=PINNED_SCHEDULE_UPDATE_HOUR,
                 minute=PINNED_SCHEDULE_UPDATE_MINUTE,
