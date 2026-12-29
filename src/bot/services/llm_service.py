@@ -11,7 +11,7 @@ import certifi
 from typing import Awaitable, Callable, Optional
 
 from src.config.settings import API_URL, API_HEADERS, MODEL
-from src.bot.services.llm_tools import LLMReply
+from src.bot.tools.registry import LLMReply
 
 BIRTHDAY_REQUEST_TIMEOUT_SEC = 60
 

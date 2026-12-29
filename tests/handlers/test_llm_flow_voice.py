@@ -224,7 +224,7 @@ async def test_finalize_stops_voice_action(fake_sender):
     message.reply.assert_awaited()                          # плейсхолдера нет → reply
 
 
-from src.bot.services.llm_tools import ToolLoopResult
+from src.bot.tools.registry import ToolLoopResult
 from src.bot.services.tts_service import TTSServiceError
 
 

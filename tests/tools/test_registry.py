@@ -1,5 +1,5 @@
 import pytest
-from src.bot.services.llm_tools import ToolRegistry, ToolSpec
+from src.bot.tools.registry import ToolRegistry, ToolSpec
 
 def _spec(name):
     async def f(*, tool_context, **kwargs):
@@ -17,7 +17,7 @@ def test_registry_register_get_and_schemas():
 
 
 import json
-from src.bot.services.llm_tools import run_tool_loop, LLMReply, ToolRegistry, ToolSpec
+from src.bot.tools.registry import run_tool_loop, LLMReply, ToolRegistry, ToolSpec
 
 def _fake_llm(replies):
     """Отдаёт LLMReply по очереди; запоминает, с какими tools вызывали."""

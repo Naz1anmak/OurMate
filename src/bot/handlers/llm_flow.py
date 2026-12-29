@@ -12,7 +12,7 @@ from aiogram.enums import ChatAction
 from aiogram.utils.chat_action import ChatActionSender
 
 from src.bot.services.llm_service import LLMServiceError, stream_with_tools
-from src.bot.services.llm_tools import run_tool_loop, ToolLoopResult
+from src.bot.tools.registry import run_tool_loop, ToolLoopResult
 from src.bot.services.context_service import context_service
 from src.bot.services.usage_limit import enforce_usage_limit
 from src.bot.services.tts_service import TTSServiceError, is_voice_enabled, synthesize_voice

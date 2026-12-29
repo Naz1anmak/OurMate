@@ -58,14 +58,14 @@ OurMate — это умный Telegram‑бот на базе [aiogram](https://
 - Утренняя рассылка включается/выключается флагом: можно жить либо на закрепе, либо на рассылке
 
 ### 5. **Инструменты LLM (function calling)**
-- В обычном диалоге модель сама решает — ответить текстом или вызвать функцию (родной паттерн tool use поверх OpenAI-совместимого API). Каркас тулов — `src/bot/services/llm_tools.py` (`ToolRegistry` / `run_tool_loop`), стриминг с тул-вызовами — `llm_service.py` / `llm_flow.py`
+- В обычном диалоге модель сама решает — ответить текстом или вызвать функцию (родной паттерн tool use поверх OpenAI-совместимого API). Каркас тулов — `src/bot/tools/registry.py` (`ToolRegistry` / `run_tool_loop`), стриминг с тул-вызовами — `llm_service.py` / `llm_flow.py`
 - **Расписание на естественном языке**: «что у нас в пятницу?», «во сколько последняя пара?» — tool `get_schedule(date_from, date_to)`; поиск занятий по предмету (прошлые и будущие) — `find_classes_by_subject(subject)` (`schedule_tools.py`). Текущая дата/таймзона инжектятся system-сообщением, поэтому «завтра» / «в субботу» резолвятся в конкретные даты
 - **Веб-поиск**: tool `web_search(query)` ходит в интернет **не сам, а через сторонний поисковый сервис [Tavily](https://tavily.com/)** — ключ в `.env`. Никакая LLM в сеть напрямую не ходит
 - Доступ к тулам расписания гейтится так же, как команды (в группе разрешён refresh+diff, в ЛС — нет)
 
 ### 6. **Напоминания**
 - Создаются и управляются на **естественном языке** через LLM-тулы: «напомни в пятницу в 18 про созвон», «покажи мои напоминания», «отмени напоминание про созвон»
-- Четыре тула: `create_reminder` / `list_reminders` / `update_reminder` / `cancel_reminder` (`src/bot/services/reminder_tools.py`)
+- Четыре тула: `create_reminder` / `list_reminders` / `update_reminder` / `cancel_reminder` (`src/bot/tools/reminder_tools.py`)
 - Команда `напоминания` — детерминированный компактный список активных напоминаний; доступна всем (как `help`/`команды`)
 - **В беседе:** бот постит карточку напоминания с единой кнопкой **«Подписаться / Отписаться»** — любой участник тогглит личную подписку, результат приходит персональным всплывающим уведомлением, а в карточке обновляется счётчик участников. Автор сразу подписан на своё напоминание (счётчик стартует с 1). В момент срабатывания все подписчики упоминаются в ответном сообщении
 - **В личных сообщениях:** персональное напоминание с шагом подтверждения; доступно всем пользователям, которые писали боту
@@ -260,12 +260,8 @@ OurMate_bot/
 │   │   │   └── emoji.py                     # PremiumEmojiMiddleware: unicode → <tg-emoji>
 │   │   ├── services/                        # Бизнес-логика
 │   │   │   ├── llm_service.py               # LLM API + стрим с тулами
-│   │   │   ├── llm_tools.py                 # Каркас function calling (ToolRegistry/run_tool_loop)
-│   │   │   ├── schedule_tools.py            # Тулы расписания (get_schedule, find_classes_by_subject)
-│   │   │   ├── web_search_tool.py           # Тул web_search через сторонний Tavily
-│   │   │   ├── reminder_tools.py            # Тулы напоминаний (create/list/update/cancel)
 │   │   │   ├── reminder_service.py / reminder_store.py  # Бизнес-логика и SQLite-хранилище
-│   │   │   ├── notes_*.py                   # Списки/очереди: тулы, бизнес-логика, SQLite
+│   │   │   ├── notes_service.py / notes_store.py        # Списки/очереди: бизнес-логика и SQLite
 │   │   │   ├── person_resolver.py           # Кого имели в виду: реплай, ник, ФИО, tg_id → user_id
 │   │   │   ├── ping_service.py / ping_store.py          # Пинг-лист и его SQLite-хранилище
 │   │   │   ├── usage_limit.py / usage_limit_store.py    # Дневные лимиты обращений к LLM
@@ -273,6 +269,12 @@ OurMate_bot/
 │   │   │   ├── tts_service.py               # Синтез голоса: MiniMax t2a_v2 (mp3) → ffmpeg → OGG/Opus
 │   │   │   ├── schedule_*.py                # Пайплайн расписания: schedule_client/schedule_parser/diff/refresher/service
 │   │   │   └── *_service.py                 # birthday / context / system
+│   │   ├── tools/                           # Тулы, которые вызывает модель
+│   │   │   ├── registry.py                  # Каркас function calling (ToolRegistry/run_tool_loop)
+│   │   │   ├── schedule_tools.py            # Расписание (get_schedule, find_classes_by_subject)
+│   │   │   ├── web_search_tool.py           # web_search через сторонний Tavily
+│   │   │   ├── reminder_tools.py            # Напоминания (create/list/update/cancel)
+│   │   │   └── notes_tools.py / notes_schemas.py        # Списки/очереди и их схемы
 │   │   └── scheduler/                       # Cron-задачи: поздравления, рассылка/закреп/автообновление расписания, напоминания
 │   ├── core/                                # Доменное ядро (emoji.py — класс E: unicode + premium_id)
 │   ├── models/                              # Модели данных (user.py)

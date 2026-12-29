@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from src.bot.services.llm_tools import ToolRegistry, ToolSpec
+from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.bot.services.reminder_store import reminder_store
 from src.bot.services import reminder_service as rs
 from src.config.settings import TIMEZONE

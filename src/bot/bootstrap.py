@@ -11,17 +11,17 @@ from src.bot.scheduler.pinned_schedule_scheduler import PinnedScheduleScheduler
 from src.bot.scheduler.reminder_scheduler import ReminderScheduler
 from src.bot.scheduler.schedule_auto_refresh_scheduler import start_schedule_auto_refresh_scheduler
 from src.bot.scheduler.schedule_scheduler import start_schedule_scheduler
-from src.bot.services.llm_tools import ToolRegistry
+from src.bot.tools.registry import ToolRegistry
 from src.bot.services.notes_store import notes_store
-from src.bot.services.notes_tools import build_notes_registry
+from src.bot.tools.notes_tools import build_notes_registry
 from src.bot.services.ping_store import ping_store
-from src.bot.services.reminder_tools import build_reminder_registry
+from src.bot.tools.reminder_tools import build_reminder_registry
 from src.bot.services.schedule_client import ScheduleClient
 from src.bot.services.schedule_refresher import ScheduleRefresher
 from src.bot.services.schedule_service import schedule_service
-from src.bot.services.schedule_tools import build_schedule_registry
+from src.bot.tools.schedule_tools import build_schedule_registry
 from src.bot.services.usage_limit_store import usage_limit_store
-from src.bot.services.web_search_tool import build_web_search_registry
+from src.bot.tools.web_search_tool import build_web_search_registry
 from src.config.settings import (
     SCHEDULE_API_BASE_URL, SCHEDULE_API_FACULTY_ID, SCHEDULE_API_HTTP_TIMEOUT,
     SCHEDULE_API_WEEKS_AHEAD, SCHEDULE_API_LAZY_TTL_MIN, SCHEDULE_API_GROUP_IDS,

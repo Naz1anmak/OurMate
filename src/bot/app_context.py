@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from src.bot.scheduler.pinned_schedule_scheduler import PinnedScheduleScheduler
     from src.bot.scheduler.reminder_scheduler import ReminderScheduler
-    from src.bot.services.llm_tools import ToolRegistry
+    from src.bot.tools.registry import ToolRegistry
     from src.bot.services.schedule_refresher import ScheduleRefresher
 
 

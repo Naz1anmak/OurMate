@@ -1,5 +1,5 @@
 import pytest
-from src.bot.services.web_search_tool import web_search, WEB_SEARCH_SCHEMA, build_web_search_registry
+from src.bot.tools.web_search_tool import web_search, WEB_SEARCH_SCHEMA, build_web_search_registry
 
 
 def _fake_search(payload):

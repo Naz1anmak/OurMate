@@ -187,10 +187,10 @@ def test_flow_label_variants():
 @pytest.mark.asyncio
 async def test_run_schedule_aware_notifies_owner_on_finalize_failure(monkeypatch):
     import src.bot.handlers.llm_flow as flow
-    from src.bot.services.llm_tools import ToolLoopResult
+    from src.bot.tools.registry import ToolLoopResult
 
     async def fake_stream(messages, tools, on_content_token=None):
-        from src.bot.services.llm_tools import LLMReply
+        from src.bot.tools.registry import LLMReply
         return LLMReply(content="ответ")
 
     async def fake_loop(messages, tool_context, *, registry, llm_call, on_tool_start=None, **kwargs):
@@ -225,7 +225,7 @@ async def test_run_schedule_aware_notifies_owner_on_finalize_failure(monkeypatch
 async def test_suppress_text_skips_final_answer(monkeypatch):
     """suppress_text=True (тул сам отправил карточку) → финальный текст LLM не шлётся."""
     import src.bot.handlers.llm_flow as flow
-    from src.bot.services.llm_tools import ToolLoopResult
+    from src.bot.tools.registry import ToolLoopResult
 
     async def fake_loop(messages, tool_context, *, registry, llm_call, on_tool_start=None, **kwargs):
         return ToolLoopResult(text="", called_tools=["create_reminder"], suppress_text=True,

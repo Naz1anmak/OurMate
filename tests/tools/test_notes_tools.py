@@ -1,6 +1,6 @@
 import pytest
 from src.bot.services.notes_store import NotesStore
-from src.bot.services import notes_tools as nt
+from src.bot.tools import notes_tools as nt
 
 
 class _FakeBot:

@@ -6,7 +6,7 @@ from typing import Awaitable, Callable
 import aiohttp
 import certifi
 
-from src.bot.services.llm_tools import ToolRegistry, ToolSpec
+from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.config.settings import (
     TAVILY_API_KEY, TAVILY_MAX_RESULTS, TAVILY_SEARCH_DEPTH, TAVILY_URL,
 )

@@ -1,9 +1,9 @@
 import pytest
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
-from src.bot.services.schedule_tools import validate_date_range
+from src.bot.tools.schedule_tools import validate_date_range
 from src.bot.services.schedule_service import ScheduleService, ScheduleEvent
-from src.bot.services.schedule_tools import get_schedule
+from src.bot.tools.schedule_tools import get_schedule
 
 TZ = ZoneInfo("Europe/Moscow")
 
@@ -120,7 +120,7 @@ async def test_get_schedule_refresh_diff_deferred():
                              tool_context={"allow_refresh": True}, service=svc, refresher=FakeRefresher())
     assert res["_deferred"] == ["расписание изменилось"]
 
-from src.bot.services.schedule_tools import find_classes_by_subject
+from src.bot.tools.schedule_tools import find_classes_by_subject
 
 @pytest.mark.asyncio
 async def test_find_classes_substring_case_insensitive():
@@ -222,7 +222,7 @@ async def test_find_classes_not_found():
     assert res["found"] is False
     assert res["events"] == []
 
-from src.bot.services.schedule_tools import build_schedule_registry
+from src.bot.tools.schedule_tools import build_schedule_registry
 
 def test_build_registry_has_both_tools_and_gate():
     reg = build_schedule_registry(refresher=None)
@@ -235,7 +235,7 @@ def test_build_registry_has_both_tools_and_gate():
 
 
 def test_event_payload_includes_lesson_groups_and_teachers():
-    from src.bot.services.schedule_tools import _event_payload
+    from src.bot.tools.schedule_tools import _event_payload
     ev = ScheduleEvent(
         summary="Subject A", location="101",
         start=datetime(2026, 5, 26, 10, 0, tzinfo=TZ),
@@ -251,7 +251,7 @@ def test_event_payload_includes_lesson_groups_and_teachers():
 
 
 def test_event_payload_includes_webinar_url_only_when_present():
-    from src.bot.services.schedule_tools import _event_payload
+    from src.bot.tools.schedule_tools import _event_payload
     with_url = ScheduleEvent(
         summary="Subject A", location="DL",
         start=datetime(2026, 5, 26, 10, 0, tzinfo=TZ),

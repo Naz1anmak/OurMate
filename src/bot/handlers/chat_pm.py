@@ -4,7 +4,7 @@ import logging
 from aiogram.types import Message
 
 from src.bot.services.context_service import context_service
-from src.bot.services.llm_tools import ToolRegistry
+from src.bot.tools.registry import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
 from src.utils.message_log import sender_label
 from src.utils.text_utils import get_first_name_by_user_id
