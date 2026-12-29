@@ -1,6 +1,7 @@
 """Обработчики команд для чата (общие для PM и групп)."""
 import logging
 from datetime import datetime, date, timedelta
+from typing import TYPE_CHECKING, Callable
 from aiogram.types import Message
 from src.bot.app_context import AppContext
 from src.config.settings import OWNER_CHAT_ID, TIMEZONE
@@ -9,11 +10,15 @@ from src.bot.services.schedule_service import schedule_service
 from src.bot.services.reminder_store import reminder_store
 from src.bot.services import reminder_service as rs
 from src.utils.date_utils import format_birthday_date
+from src.utils.message_log import chat_tag, sender_label
 from src.core.emoji import E
 from src.bot.services.ping_store import ping_store
 from src.bot.services import ping_service
 from src.bot.services.notes_store import notes_store
 from src.bot.services import notes_service
+
+if TYPE_CHECKING:
+    from src.bot.services.schedule_refresher import ScheduleRefresher
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +28,7 @@ async def handle_help_command(message: Message, normalized_text: str) -> bool:
     if normalized_text not in help_commands:
         return False
 
-    user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-    tag = "GR" if message.chat.type in ("group", "supergroup") else "PM"
-    logger.info("%s; От %s (%s): запрос '%s'", tag, user_login_log, message.from_user.full_name, normalized_text)
+    logger.info("%s; От %s: запрос '%s'", chat_tag(message), sender_label(message), normalized_text)
 
     base_help = (
         "<b>Доступные команды:</b>\n\n"
@@ -62,19 +65,15 @@ async def handle_subscription_command(message: Message, normalized_text: str) ->
         return False
 
     subscribe = normalized_text == "подписаться"
-    user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-    logger.info("PM; От %s (%s): запрос '%s'", user_login_log, message.from_user.full_name, normalized_text)
+    logger.info("PM; От %s: запрос '%s'", sender_label(message), normalized_text)
 
-    user = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
+    user = birthday_service.find_user(message.from_user.id)
     if user is None:
-        logger.info("PM; Бот: пользователь %s не найден в списке пользователей", user_login_log or message.from_user.id)
+        logger.info("PM; Бот: пользователь %s не найден в списке пользователей", sender_label(message))
         await message.answer(f"{E.CROSS} Вы не найдены в списке пользователей.", parse_mode="HTML")
         return True
 
-    changed = user.subscribed != subscribe
-    if changed:
-        user.subscribed = subscribe
-        birthday_service.save_users()
+    changed = birthday_service.set_subscribed(user, subscribe)
 
     if subscribe:
         head = f"{E.CHECK} Поздравления включены." if changed else f"{E.INFO_ALT} Поздравления и так включены."
@@ -85,16 +84,47 @@ async def handle_subscription_command(message: Message, normalized_text: str) ->
     await message.answer(f"{head}\n\n{hint}", parse_mode="HTML")
     return True
 
+async def _answer_schedule_day(
+    message: Message, ctx: dict, refresher: "ScheduleRefresher | None", command: str,
+    get_day: Callable[[], tuple[date, str, str]],
+) -> None:
+    """Ответ на «пары» / «пары завтра»: блок дня, а если пар нет — ближайшие.
+
+    get_day → (дата, подпись для «нет пар», заголовок); зовём после обновления расписания,
+    потому что «актуальный день» зависит от времени последней пары.
+    """
+    logger.info("%s; От %s: запрос '%s'", chat_tag(message), sender_label(message), command)
+    refresh_result = None
+    if refresher is not None and ctx["is_group_chat"]:
+        try:
+            refresh_result = await refresher.ensure_fresh(f"cmd:{command}")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ensure_fresh из '%s' упал: %s", command, exc)
+
+    day, day_label, title = get_day()
+    if schedule_service.get_classes_for_date(day):
+        text = schedule_service.format_day_block(day, title, icon_common=str(E.NO_CLASS_BOOKS))
+    else:
+        text = schedule_service.get_no_pairs_message(day_label)
+        next_date, next_events = schedule_service.get_next_classes_after(day)
+        if next_date and next_events:
+            text = f"{text}\n\n{schedule_service.format_next_classes_block(next_date)}"
+    await message.answer(text, parse_mode="HTML")
+
+    if refresh_result is not None and refresh_result.diff_message:
+        try:
+            await message.answer(refresh_result.diff_message, parse_mode="HTML")
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Не удалось отправить diff после '%s': %s", command, exc)
+
+
 async def handle_public_commands(message: Message, ctx: dict, app: AppContext) -> bool:
     schedule_refresher = app.schedule_refresher
     normalized_text = ctx["normalized_text"]
     text_for_commands = ctx["text_for_commands"]
-    is_group_chat = ctx["is_group_chat"]
 
     if normalized_text == "др":
-        user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-        tag = "GR" if is_group_chat else "PM"
-        logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'др'")
+        logger.info(f"{chat_tag(message)}; От {sender_label(message)}: запрос 'др'")
 
         notification = birthday_service.get_next_birthday_notification(TIMEZONE)
 
@@ -121,23 +151,20 @@ async def handle_public_commands(message: Message, ctx: dict, app: AppContext) -
             else:
                 target_username = arg.lstrip("@")
 
-        user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-        tag = "GR" if is_group_chat else "PM"
-
         if target_id is None:
             lookup = target_username or ""
             if not lookup:
-                logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'др' без аргумента")
+                logger.info(f"{chat_tag(message)}; От {sender_label(message)}: запрос 'др' без аргумента")
                 await message.answer("Укажи user_id или @username (др 123456 или др @user). Команда срабатывает по упоминанию бота или ответу на его сообщение.")
                 return True
             found_user = next(
                 (u for u in birthday_service.users if u.username and u.username.lower() == lookup.lower()),
                 None,
             )
-            logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'др @{lookup}'")
+            logger.info(f"{chat_tag(message)}; От {sender_label(message)}: запрос 'др @{lookup}'")
         else:
-            found_user = next((u for u in birthday_service.users if u.user_id == target_id), None)
-            logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'др {target_id}'")
+            found_user = birthday_service.find_user(target_id)
+            logger.info(f"{chat_tag(message)}; От {sender_label(message)}: запрос 'др {target_id}'")
 
         search_value = str(target_id) if target_id is not None else f"@{lookup}"
         if found_user:
@@ -150,75 +177,25 @@ async def handle_public_commands(message: Message, ctx: dict, app: AppContext) -
             )
         else:
             logger.info(
-                f"{tag}; Бот: пользователь не найден в списке дней рождения по запросу '{search_value}' (запрос от {user_login_log} ({message.from_user.full_name}))"
+                f"{chat_tag(message)}; Бот: пользователь не найден в списке дней рождения по запросу '{search_value}' (запрос от {sender_label(message)})"
             )
             await message.answer("Пользователь не найден в списке дней рождения.")
         return True
 
     if normalized_text == "пары":
-        user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-        tag = "GR" if ctx["is_group_chat"] else "PM"
-        logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'пары'")
-        refresh_result = None
-        if schedule_refresher is not None and ctx["is_group_chat"]:
-            try:
-                refresh_result = await schedule_refresher.ensure_fresh("cmd:пары")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("ensure_fresh из 'пары' упал: %s", exc)
-        effective_date, day_label, base_title = schedule_service.get_effective_date_with_titles(TIMEZONE)
-        events = schedule_service.get_classes_for_date(effective_date)
-        empty_text = schedule_service.get_no_pairs_message(day_label)
-        if events:
-            text = schedule_service.format_day_block(effective_date, base_title, icon_common=str(E.NO_CLASS_BOOKS))
-        else:
-            next_date, next_events = schedule_service.get_next_classes_after(effective_date)
-            if next_date and next_events:
-                next_block = schedule_service.format_next_classes_block(next_date)
-                text = f"{empty_text}\n\n{next_block}"
-            else:
-                text = empty_text
-        await message.answer(text, parse_mode="HTML")
-        if refresh_result is not None and getattr(refresh_result, "diff_message", None):
-            try:
-                await message.answer(refresh_result.diff_message, parse_mode="HTML")
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Не удалось отправить diff после 'пары': %s", exc)
+        await _answer_schedule_day(
+            message, ctx, app.schedule_refresher, "пары",
+            lambda: schedule_service.get_effective_date_with_titles(TIMEZONE))
         return True
 
     if normalized_text == "пары завтра":
-        user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-        tag = "GR" if ctx["is_group_chat"] else "PM"
-        logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'пары завтра'")
-        refresh_result = None
-        if schedule_refresher is not None and ctx["is_group_chat"]:
-            try:
-                refresh_result = await schedule_refresher.ensure_fresh("cmd:пары завтра")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("ensure_fresh из 'пары завтра' упал: %s", exc)
-        tomorrow = date.fromordinal(datetime.now(TIMEZONE).date().toordinal() + 1)
-        events = schedule_service.get_classes_for_date(tomorrow)
-        empty_text = schedule_service.get_no_pairs_message("завтра")
-        if events:
-            text = schedule_service.format_day_block(tomorrow, "Пары на завтра", icon_common=str(E.NO_CLASS_BOOKS))
-        else:
-            next_date, next_events = schedule_service.get_next_classes_after(tomorrow)
-            if next_date and next_events:
-                next_block = schedule_service.format_next_classes_block(next_date)
-                text = f"{empty_text}\n\n{next_block}"
-            else:
-                text = empty_text
-        await message.answer(text, parse_mode="HTML")
-        if refresh_result is not None and getattr(refresh_result, "diff_message", None):
-            try:
-                await message.answer(refresh_result.diff_message, parse_mode="HTML")
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Не удалось отправить diff после 'пары завтра': %s", exc)
+        await _answer_schedule_day(
+            message, ctx, app.schedule_refresher, "пары завтра",
+            lambda: (datetime.now(TIMEZONE).date() + timedelta(days=1), "завтра", "Пары на завтра"))
         return True
 
     if normalized_text == "обнови расписание":
-        user_login_log = f"@{message.from_user.username}" if message.from_user.username else ""
-        tag = "GR" if ctx["is_group_chat"] else "PM"
-        logger.info(f"{tag}; От {user_login_log} ({message.from_user.full_name}): запрос 'обнови расписание'")
+        logger.info(f"{chat_tag(message)}; От {sender_label(message)}: запрос 'обнови расписание'")
 
         reply = await message.answer("⌛ <i>Обновляю расписание…</i>", parse_mode="HTML")
         if schedule_refresher is None:
@@ -299,22 +276,14 @@ async def handle_lists_command(message: Message) -> None:
     """Слово-команда «списки»: детерминированный обзор списков беседы (только основная беседа)."""
     chat_id = message.chat.id
     notes = await notes_store.list_for_chat(chat_id)
-    logger.info("GR; От %s: команда 'списки' (%d шт.)", _user_log_id(message), len(notes))
+    logger.info("GR; От %s: команда 'списки' (%d шт.)", sender_label(message), len(notes))
     await message.answer(notes_service.render_overview(notes), parse_mode="HTML")
-
-
-def _user_log_id(message: Message) -> str:
-    """Логин/имя автора для логов в стиле проекта."""
-    u = message.from_user
-    if u and u.username:
-        return f"@{u.username}"
-    return (u.full_name if u else None) or str(u.id if u else "?")
 
 
 async def handle_ping_command(message: Message) -> None:
     """Команда `пинг`: панель со счётчиком и кнопками вступления/выхода. Никого не зовёт."""
     count = await ping_store.count(message.chat.id)
-    logger.info("GR; От %s: команда 'пинг' (в списке: %d)", _user_log_id(message), count)
+    logger.info("GR; От %s: команда 'пинг' (в списке: %d)", sender_label(message), count)
     await message.answer(
         ping_service.panel_text(count),
         reply_markup=ping_service.panel_keyboard(),
@@ -325,7 +294,7 @@ async def handle_ping_command(message: Message) -> None:
 async def handle_ping_all(message: Message) -> None:
     """Триггер `@all`: пинг всех участников пинг-листа этой беседы (с кулдауном)."""
     chat_id = message.chat.id
-    who = _user_log_id(message)
+    who = sender_label(message)
     members = await ping_store.list_members(chat_id)
     if not members:
         logger.info("GR; От %s: @all — список пуст", who)

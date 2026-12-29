@@ -10,7 +10,7 @@ from aiogram.filters import Command
 
 from src.bot.services.birthday_service import birthday_service
 from src.core.emoji import E
-from src.models.user import DmState
+from src.utils.message_log import sender_label
 
 logger = logging.getLogger(__name__)
 
@@ -24,18 +24,11 @@ async def cmd_start(message: types.Message):
     """
     # Логируем информацию о пользователе
     user_login = f"@{message.from_user.username}" if message.from_user.username else ""
-    user_name = message.from_user.full_name or str(message.from_user.id)
-    if user_login:
-        logger.info(f"FP; От {user_login} ({user_name}): /start")
-    else:
-        logger.info(f"FP; От {user_name}: /start")
+    logger.info("FP; От %s: /start", sender_label(message))
     
     # Отмечаем пользователя доступным в ЛС, если он есть в списке
     from src.config.settings import OWNER_CHAT_ID
-    user_record = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
-    if user_record and user_record.dm_state != DmState.REACHABLE:
-        user_record.dm_state = DmState.REACHABLE
-        birthday_service.save_users()
+    birthday_service.mark_reachable(message.from_user.id)
 
     # Уведомляем владельца о новом /start (кроме его собственного)
     if message.from_user.id != OWNER_CHAT_ID:

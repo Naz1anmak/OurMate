@@ -7,7 +7,7 @@ import logging
 from typing import List, Optional
 from zoneinfo import ZoneInfo
 
-from src.models.user import User
+from src.models.user import DmState, User
 from src.utils.date_utils import (
     today_mmdd,
     get_next_birthday,
@@ -197,6 +197,25 @@ class BirthdayService:
         )
         return notification
     
+    def find_user(self, user_id: int) -> Optional[User]:
+        """Запись по Telegram user_id или None."""
+        return next((u for u in self.users if u.user_id == user_id), None)
+
+    def mark_reachable(self, user_id: int) -> None:
+        """Человек написал боту в ЛС — значит, доступен. Согласие на поздравления не трогаем."""
+        user = self.find_user(user_id)
+        if user and user.dm_state != DmState.REACHABLE:
+            user.dm_state = DmState.REACHABLE
+            self.save_users()
+
+    def set_subscribed(self, user: User, subscribed: bool) -> bool:
+        """Меняет согласие на поздравления. False — оно и так было таким."""
+        if user.subscribed == subscribed:
+            return False
+        user.subscribed = subscribed
+        self.save_users()
+        return True
+
     def link_user_id(self, user_id: int, username: Optional[str]) -> Optional[User]:
         """
         Проставляет user_id записи, у которой известен только ник.
@@ -205,7 +224,7 @@ class BirthdayService:
         Returns:
             Optional[User]: Обновлённая запись или None, если связывать нечего
         """
-        if not username or any(u.user_id == user_id for u in self.users):
+        if not username or self.find_user(user_id):
             return None
         for user in self.users:
             if user.user_id is None and user.username and user.username.lower() == username.lower():

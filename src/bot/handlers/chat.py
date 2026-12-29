@@ -9,7 +9,6 @@ from aiogram.types import Message
 from src.bot.services.birthday_service import birthday_service
 from src.bot.app_context import AppContext
 from src.config.settings import CHAT_ID
-from src.models.user import DmState
 from src.bot.handlers.chat_context import build_command_context
 from src.bot.handlers.chat_commands import (
     handle_help_command,
@@ -48,10 +47,7 @@ async def on_mention_or_reply(message: Message, app: AppContext):
 
     # Написал в ЛС — значит, доступен. Подписку не трогаем: иначе любое сообщение отменяло бы отписку.
     if message.chat.type == "private" and message.from_user:
-        user = next((u for u in birthday_service.users if u.user_id == message.from_user.id), None)
-        if user and user.dm_state != DmState.REACHABLE:
-            user.dm_state = DmState.REACHABLE
-            birthday_service.save_users()
+        birthday_service.mark_reachable(message.from_user.id)
     
     # Только основная беседа: в ней пишут свои, и ник из списка группы принадлежит нужному человеку.
     if message.chat.id == CHAT_ID and message.from_user:

@@ -6,6 +6,7 @@ from aiogram.types import Message
 from src.bot.services.context_service import context_service
 from src.bot.services.llm_tools import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
+from src.utils.message_log import sender_label
 from src.utils.text_utils import get_first_name_by_user_id
 from src.bot.handlers.chat_context import (
     extract_user_login,
@@ -24,11 +25,7 @@ async def handle_private_chat(message: Message, bot_username: str, bot_id: int, 
     text_for_llm = strip_bot_mention(text, bot_username)
 
     user_login = extract_user_login(message, text, bot_username)
-    user_name = message.from_user.full_name or str(message.from_user.id)
-    if user_login:
-        logger.info(f"PM; От {user_login} ({user_name}): {text_for_llm}")
-    else:
-        logger.info(f"PM; От {user_name}: {text_for_llm}")
+    logger.info("PM; От %s: %s", sender_label(message), text_for_llm)
 
     first_name = get_first_name_by_user_id(message.from_user.id, birthday_service.users)
     existing_context = context_service.get_context(chat_id)

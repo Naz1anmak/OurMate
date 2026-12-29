@@ -266,6 +266,7 @@ OurMate_bot/
 │   │   │   ├── reminder_tools.py            # Тулы напоминаний (create/list/update/cancel)
 │   │   │   ├── reminder_service.py / reminder_store.py  # Бизнес-логика и SQLite-хранилище
 │   │   │   ├── notes_*.py                   # Списки/очереди: тулы, бизнес-логика, SQLite
+│   │   │   ├── person_resolver.py           # Кого имели в виду: реплай, ник, ФИО, tg_id → user_id
 │   │   │   ├── ping_service.py / ping_store.py          # Пинг-лист и его SQLite-хранилище
 │   │   │   ├── usage_limit.py / usage_limit_store.py    # Дневные лимиты обращений к LLM
 │   │   │   ├── welcome.py                   # Приветствие новых участников беседы

@@ -6,6 +6,7 @@ from aiogram.types import Message
 from src.bot.services.system_service import system_service
 from src.bot.services.birthday_service import birthday_service
 from src.core.emoji import E
+from src.utils.message_log import chat_tag, sender_label
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,7 @@ async def handle_owner_command(message: Message) -> bool:
     """
     text = message.text.lower().strip()
 
-    user_login = f"@{message.from_user.username}" if message.from_user.username else ""
-    tag = "GR" if message.chat.type in ("group", "supergroup") else "PM"
-    logger.info(f"{tag}; От {user_login} ({message.from_user.full_name}): запрос '{message.text}'")
+    logger.info("%s; От %s: запрос '%s'", chat_tag(message), sender_label(message), message.text)
 
     if text == "logs":
         await message.answer(system_service.get_bot_logs(), parse_mode="HTML")

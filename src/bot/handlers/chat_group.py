@@ -7,6 +7,7 @@ from aiogram.types import Message
 from src.bot.services.context_service import context_service
 from src.bot.services.llm_tools import ToolRegistry
 from src.bot.services.birthday_service import birthday_service
+from src.utils.message_log import sender_label
 from src.utils.text_utils import get_first_name_by_user_id
 from src.bot.handlers.chat_context import (
     extract_user_login,
@@ -73,10 +74,7 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
             else (reply_from_user.full_name or str(reply_from_user.id))
         )
     reply_context_note = f" + reply-context from {reply_context_from}" if reply_context_from else (" + reply-context" if reply_context_used else "")
-    if user_login:
-        logger.info(f"GR; От {user_login} ({user_name}){reply_context_note}: {text_for_llm}")
-    else:
-        logger.info(f"GR; От {user_name}{reply_context_note}: {text_for_llm}")
+    logger.info("GR; От %s%s: %s", sender_label(message), reply_context_note, text_for_llm)
 
     first_name = get_first_name_by_user_id(message.from_user.id, birthday_service.users)
     existing_context = context_service.get_context(chat_id)
