@@ -28,8 +28,8 @@ def _text(value) -> str:
     return "".join(part if isinstance(part, str) else part.get("text", "") for part in value)
 
 
-def parse_export(data: dict) -> list[RawMessage]:
-    bot_id = int(TOKEN.split(":")[0])
+def parse_export(data: dict, skip_ids: frozenset[int] = frozenset()) -> list[RawMessage]:
+    skip = skip_ids | MEMORY_EXCLUDE_IDS | {int(TOKEN.split(":")[0])}
     result = []
     for item in data["messages"]:
         from_id = str(item.get("from_id") or "")
@@ -38,8 +38,8 @@ def parse_export(data: dict) -> list[RawMessage]:
         if item["type"] != "message" or not text or not from_id.startswith("user"):
             continue
         user_id = int(from_id.removeprefix("user"))
-        # Признака бота в выгрузке нет, но имена чужих ботов заканчиваются на bot.
-        if user_id == bot_id or user_id in MEMORY_EXCLUDE_IDS or name.lower().endswith("bot"):
+        # Признака бота в выгрузке нет: узнаём по имени на bot, остальных называют в --skip-ids.
+        if user_id in skip or name.lower().endswith("bot"):
             continue
         if "forwarded_from" in item:
             text = f"[переслано] {text}"
@@ -48,11 +48,11 @@ def parse_export(data: dict) -> list[RawMessage]:
     return result
 
 
-def merge_exports(exports: list[dict]) -> list[RawMessage]:
+def merge_exports(exports: list[dict], skip_ids: frozenset[int] = frozenset()) -> list[RawMessage]:
     """Все беседы одной лентой по времени. Настоящие ID остаются у самой свежей беседы."""
     by_chat: dict[int, list[RawMessage]] = {}
     for data in exports:
-        by_chat.setdefault(data["id"], []).extend(parse_export(data))
+        by_chat.setdefault(data["id"], []).extend(parse_export(data, skip_ids))
     chats = sorted((m for m in by_chat.values() if m), key=lambda ms: max(m.ts for m in ms), reverse=True)
     merged = list(chats[0]) if chats else []
     for number, messages in enumerate(chats[1:], 1):
@@ -62,12 +62,12 @@ def merge_exports(exports: list[dict]) -> list[RawMessage]:
     return sorted(merged, key=lambda m: (m.ts, m.message_id))
 
 
-def _load(paths: list[str]) -> list[RawMessage]:
+def _load(paths: list[str], skip_ids: frozenset[int]) -> list[RawMessage]:
     exports = []
     for path in paths:
         with open(path, encoding="utf-8") as file:
             exports.append(json.load(file))
-    return merge_exports(exports)
+    return merge_exports(exports, skip_ids)
 
 
 def _timestamp(value: str) -> int:
@@ -81,12 +81,15 @@ async def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--to", dest="until", type=_timestamp, default=2**62, help="до даты, не включая")
     parser.add_argument("--limit-chunks", type=int, default=None)
     parser.add_argument("--announcements", action="store_true", help="файлы — тема объявлений, без запросов к модели")
+    parser.add_argument("--skip-ids", type=lambda v: [int(i) for i in v.split(",")], default=[],
+                        help="user_id чужих ботов через запятую")
+    parser.add_argument("--bot-name", help="как зовут нашего бота в беседе")
     parser.add_argument("exports", nargs="+")
     args = parser.parse_args(argv)
 
     store = MemoryStore(args.db)
     await store.init()
-    messages = [m for m in _load(args.exports) if args.since <= m.ts < args.until]
+    messages = [m for m in _load(args.exports, frozenset(args.skip_ids)) if args.since <= m.ts < args.until]
 
     if args.announcements:
         for m in messages:
@@ -97,7 +100,7 @@ async def main(argv: list[str] | None = None) -> None:
     if await store.subjects() and not await store.message_count():
         raise SystemExit("В этой базе импорт уже закончен. Для нового возьми другой файл в --db.")
     await store.save_messages(messages)
-    analyzer = MemoryAnalyzer(store, llm=request_json)
+    analyzer = MemoryAnalyzer(store, llm=request_json, bot_name=args.bot_name)
     analyzer.chunk_limit = CHUNK_CHARS
     done = await analyzer.run(max_chunks=args.limit_chunks)
     left = len(await store.pending())

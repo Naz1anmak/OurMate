@@ -70,6 +70,21 @@ async def test_subject_found_by_alias(store):
     assert len(await all_facts(store)) == 2
 
 
+async def test_short_and_full_name_are_one_person(store):
+    def about(name, kind="teacher"):
+        return {"op": "add", "subject": {"kind": kind, "name": name}, "kind": "fact", "text": name}
+    await store.apply([about("Сидоров"), about("Сидоров Пётр Ильич", "person"), about("Сидоров")], [], NOW)
+    subjects = await store.subjects()
+    assert [(s.name, s.aliases) for s in subjects] == [("Сидоров Пётр Ильич", ["Сидоров"])]
+
+
+async def test_ambiguous_surname_is_not_merged(store):
+    def about(name):
+        return {"op": "add", "subject": {"kind": "teacher", "name": name}, "kind": "fact", "text": name}
+    await store.apply([about("Сидоров Пётр"), about("Сидоров Олег"), about("Сидоров")], [], NOW)
+    assert len(await store.subjects()) == 3
+
+
 async def test_cleanup_ages(store):
     await store.save_message(msg(1, ts=NOW - 8 * DAY))
     await store.save_message(msg(2, ts=NOW - 6 * DAY))

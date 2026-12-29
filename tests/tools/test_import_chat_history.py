@@ -37,6 +37,10 @@ def test_parse_export_filters_and_flattens():
         (1, 5, "смотри сайт", None), (7, 5, "[переслано] привет", 1), (9, 5, "привет", None)]
 
 
+def test_skip_ids():
+    assert imp.parse_export(export(1, item(1, 10)), frozenset({5})) == []
+
+
 def test_chats_merge_by_time_without_id_clash():
     old = export(1, item(1, 10), item(2, 20, reply_to_message_id=1))
     new = export(2, item(1, 15), item(2, 30))

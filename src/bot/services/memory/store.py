@@ -10,6 +10,7 @@ from src.config.settings import MEMORY_DB_PATH, MEMORY_RAW_DAYS
 DAY = 86400
 # Факт, который упомянули один раз. Больше года — чтобы жили шутки «год назад ты был за другого».
 SINGLE_FACT_DAYS = 400
+_PEOPLE = ("teacher", "person")
 MAX_FACTS_PER_SUBJECT = 25
 
 _SCHEMA = """
@@ -209,10 +210,22 @@ class MemoryStore:
             return row["id"]
 
         wanted = _norm(ref["name"])
-        for row in await (await db.execute("SELECT * FROM subjects WHERE user_id IS NULL")).fetchall():
-            subject = _subject(row)
+        others = [_subject(r) for r in
+                  await (await db.execute("SELECT * FROM subjects WHERE user_id IS NULL ORDER BY id")).fetchall()]
+        for subject in others:
             if wanted in {_norm(n) for n in (subject.name, *subject.aliases)}:
                 return subject.id
+        if ref["kind"] in _PEOPLE:
+            # «Сидоров» и «Сидоров Пётр Ильич» — один человек, если подходит ровно один.
+            words = set(wanted.split())
+            same = [s for s in others if s.kind in _PEOPLE
+                    and (words <= set(_norm(s.name).split()) or words >= set(_norm(s.name).split()))]
+            if len(same) == 1:
+                known = same[0]
+                full, short = sorted((known.name, ref["name"]), key=len, reverse=True)
+                await db.execute("UPDATE subjects SET name = ? WHERE id = ?", (full, known.id))
+                await self._add_alias(db, known.id, short)
+                return known.id
         cur = await db.execute("INSERT INTO subjects (kind, name) VALUES (?, ?)", (ref["kind"], ref["name"]))
         return cur.lastrowid
 

@@ -136,6 +136,14 @@ async def test_prompt_shows_known_facts_with_status(store):
     assert "Анна Иванова (1): ответ" in prompt
 
 
+async def test_bot_name_in_prompt(store):
+    await store.save_message(msg(1))
+    a = analyzer(store, [[]])
+    a.bot_name = "Иван Петрович"
+    await a.run()
+    assert "БОТ ПО ИМЕНИ «Иван Петрович»" in a.prompts[0]
+
+
 async def test_fact_dates_come_from_messages(store):
     await store.save_message(msg(1, ts=NOW - 1000))
     await analyzer(store, [[member(1, "ок")]]).run()

@@ -75,12 +75,14 @@ class MemoryAnalyzer:
     def __init__(self, store: MemoryStore = memory_store,
                  llm: Callable[[str, str], Awaitable[str]] = request_json,
                  roster: Callable[[], dict[int, str]] = _roster,
-                 excluded_names: Callable[[], list[str]] = _excluded_names) -> None:
+                 excluded_names: Callable[[], list[str]] = _excluded_names,
+                 bot_name: str | None = None) -> None:
         self.store = store
         self.chunk_limit = CHUNK_CHARS
         self._llm = llm
         self._roster = roster
         self._excluded_names = excluded_names
+        self.bot_name = bot_name
 
     async def run(self, max_chunks: int | None = None) -> int:
         """Разбирает накопленное. Сбой останавливает запуск: остаток дождётся следующего."""
@@ -139,6 +141,10 @@ class MemoryAnalyzer:
 
         if excluded := self._excluded_names():
             parts.append("\nОБ ЭТИХ ЛЮДЯХ НИЧЕГО НЕ ЗАПИСЫВАЙ: " + ", ".join(excluded))
+
+        if self.bot_name:
+            parts.append(f"\nВ ЧАТЕ ЕСТЬ БОТ ПО ИМЕНИ «{self.bot_name}». Обращения к нему и разговоры о боте "
+                         "не относятся к реальному человеку с таким именем. О боте ничего не записывай.")
 
         parts.append("\nПЕРЕПИСКА")
         by_id = {m.message_id: m for m in chunk}
