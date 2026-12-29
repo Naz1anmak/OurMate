@@ -197,6 +197,24 @@ class BirthdayService:
         )
         return notification
     
+    def link_user_id(self, user_id: int, username: Optional[str]) -> Optional[User]:
+        """
+        Проставляет user_id записи, у которой известен только ник.
+        Bot API не отдаёт id по нику, поэтому ждём, пока человек сам напишет.
+        
+        Returns:
+            Optional[User]: Обновлённая запись или None, если связывать нечего
+        """
+        if not username or any(u.user_id == user_id for u in self.users):
+            return None
+        for user in self.users:
+            if user.user_id is None and user.username and user.username.lower() == username.lower():
+                user.user_id = user_id
+                self.save_users()
+                logger.info("ДР: для @%s подхвачен user_id=%s", username, user_id)
+                return user
+        return None
+
     def reload_users(self) -> None:
         """
         Перезагружает список пользователей из файла.

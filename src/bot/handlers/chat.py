@@ -7,6 +7,7 @@ import logging
 from aiogram.types import Message
 
 from src.bot.services.birthday_service import birthday_service
+from src.config.settings import CHAT_ID
 from src.models.user import DmState
 from src.bot.handlers.chat_context import build_command_context
 from src.bot.handlers.chat_commands import (
@@ -50,6 +51,10 @@ async def on_mention_or_reply(message: Message):
             user.dm_state = DmState.REACHABLE
             birthday_service.save_users()
     
+    # Только основная беседа: в ней пишут свои, и ник из списка группы принадлежит нужному человеку.
+    if message.chat.id == CHAT_ID and message.from_user:
+        birthday_service.link_user_id(message.from_user.id, message.from_user.username)
+
     # Инициализируем переменные бота в начале функции
     bot = message.bot
     try:
