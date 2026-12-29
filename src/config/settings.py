@@ -113,7 +113,7 @@ MEMORY_EXCLUDE_IDS: frozenset[int] = frozenset(
 # Работает только при включённой памяти: сообщения для оценки берутся из неё.
 INTERJECT_ENABLED = _get_env("INTERJECT_ENABLED", "false", log_default=True).strip().lower() == "true"
 # Оценка шутки 0–100, с которой бот её отправляет. Выше — реже и смешнее.
-INTERJECT_THRESHOLD = _get_env("INTERJECT_THRESHOLD", 60, cast=int, log_default=False)
+INTERJECT_THRESHOLD = _get_env("INTERJECT_THRESHOLD", 65, cast=int, log_default=False)
 # Защита от сбоя, а не лимит реплик: в самый шумный день истории проверок было 165.
 INTERJECT_MAX_CHECKS = _get_env("INTERJECT_MAX_CHECKS", 200, cast=int, log_default=False)
 
