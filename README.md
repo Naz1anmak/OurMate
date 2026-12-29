@@ -172,7 +172,7 @@ OurMate — это умный Telegram‑бот на базе [aiogram](https://
 docker compose run --rm -v "$PWD/<ПАПКА>:/x:ro" bot python -m src.tools.import_chat_history --db data/memory_import.db --bot-name "<ИМЯ БОТА>" /x/result.json
 ```
 
-Тема объявлений импортируется отдельно, тем же скриптом с флагом `--announcements`. Готовый файл кладётся на место `MEMORY_DB_PATH` при остановленном боте.
+Тема объявлений импортируется отдельно, тем же скриптом с флагом `--announcements`. Готовый файл кладётся на место `MEMORY_DB_PATH` при остановленном боте. Владельцем файла должен быть пользователь контейнера: `chown 1000:1000 data/memory.db`.
 
 ### 11. **Дневные лимиты обращений к LLM**
 

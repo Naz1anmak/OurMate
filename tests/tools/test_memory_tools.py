@@ -72,3 +72,18 @@ async def test_registry_empty_when_disabled(monkeypatch):
     assert [n for n, _ in mt.build_memory_registry().items()] == ["update_my_memory"]
     monkeypatch.setattr(mt, "ANNOUNCEMENTS_TOPIC_ID", 2)
     assert len(mt.build_memory_registry().schemas()) == 2
+
+
+async def test_list_shows_all_own_facts(store):
+    for i in range(12):
+        await store.set_own_fact(1, "Анна", "add", f"факт {i}", None, 100)
+    await store.set_own_fact(2, "Олег", "add", "чужое", None, 100)
+    got = await mt.update_my_memory(action="list", tool_context=MAIN)
+    assert len(got["facts"]) == 12 and "чужое" not in str(got)
+
+
+async def test_own_fact_cannot_be_about_another_member(store, monkeypatch):
+    monkeypatch.setattr(mt, "roster", lambda: {1: "Анна Иванова", 2: "Олег Котов"})
+    got = await mt.update_my_memory(action="add", text="Котов проспал экзамен", tool_context=MAIN)
+    assert got == {"error": "about_others"}
+    assert (await mt.update_my_memory(action="add", text="Анна любит чай", tool_context=MAIN))["ok"]

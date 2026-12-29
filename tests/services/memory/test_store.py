@@ -12,7 +12,7 @@ async def test_edit_updates_text_and_keeps_processed(store):
     await store.save_message(msg(1, "первый"))
     await store.save_message(msg(1, "исправлен"))
     assert [m.text for m in await store.pending()] == ["исправлен"]
-    await store.apply([], [1], NOW)
+    await store.apply([], await store.pending(), NOW)
     await store.save_message(msg(1, "ещё раз"))
     assert await store.pending() == []
 
@@ -26,7 +26,7 @@ async def test_pending_is_ordered_by_time(store):
 async def test_apply_is_atomic(store):
     await store.save_message(msg(1))
     with pytest.raises(KeyError):
-        await store.apply([add("любит чай"), {"op": "add"}], [1], NOW)
+        await store.apply([add("любит чай"), {"op": "add"}], await store.pending(), NOW)
     assert await all_facts(store) == []
     assert len(await store.pending()) == 1
 
@@ -146,3 +146,43 @@ async def test_search_announcements_case_insensitive_cyrillic(store):
     await store.save_announcement(msg(3, "оплатить можно онлайн"))
     found = await store.search_announcements(["оплат"])
     assert [m.message_id for m in found] == [3, 1]
+
+
+def _about(name, text, kind="teacher"):
+    return {"op": "add", "subject": {"kind": kind, "name": name}, "kind": "fact", "text": text}
+
+
+async def test_first_name_alone_is_not_merged(store):
+    await store.apply([_about("Петрова Анна Сергеевна", "а"), _about("Анна", "б", "person"),
+                       _about("Сергеевна", "в", "person")], [], NOW)
+    assert [(s.name, s.aliases) for s in await store.subjects()] == [
+        ("Петрова Анна Сергеевна", []), ("Анна", []), ("Сергеевна", [])]
+
+
+async def test_surname_becomes_ambiguous_when_namesake_appears(store):
+    await store.apply([_about("Сидоров", "а"), _about("Сидоров Пётр Ильич", "б"), _about("Сидоров Олег Ильич", "в"),
+                       _about("Сидоров", "г")], [], NOW)
+    by_name = {s.name: [f.text for f in await store.facts([s.id])] for s in await store.subjects()}
+    assert by_name["Сидоров Олег Ильич"] == ["в"]
+    assert "г" not in by_name["Сидоров Пётр Ильич"]
+
+
+async def test_new_fact_survives_among_established(store):
+    for _ in range(2):
+        await store.apply([add(f"старое {i}") for i in range(25)], [], NOW - 60 * DAY)
+    await store.apply([add("новое")], [], NOW)
+    texts = {f.text for f in await all_facts(store)}
+    assert len(texts) == 25 and "новое" in texts
+
+
+async def test_edit_during_analysis_is_analyzed_again(store):
+    await store.save_message(msg(1, "до"))
+    taken = await store.pending()
+    await store.edit_message(1, "после")
+    await store.apply([], taken, NOW)
+    assert [m.text for m in await store.pending()] == ["после"]
+
+
+async def test_edit_of_deleted_message_does_not_revive_it(store):
+    await store.edit_message(1, "правка")
+    assert await store.pending() == []

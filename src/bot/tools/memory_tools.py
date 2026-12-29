@@ -2,8 +2,9 @@
 import time
 from datetime import datetime
 
-from src.bot.services.memory.collector import member_name
-from src.bot.services.memory.store import memory_store
+from src.bot.services.memory.collector import member_name, roster
+from src.bot.services.memory.matching import find_mentioned
+from src.bot.services.memory.store import Subject, memory_store
 from src.bot.tools.registry import ToolRegistry, ToolSpec
 from src.config.settings import ANNOUNCEMENTS_TOPIC_ID, MEMORY_ENABLED, MEMORY_EXCLUDE_IDS, TIMEZONE
 
@@ -19,11 +20,20 @@ async def update_my_memory(action: str = "", text: str | None = None, fact_id: i
     if user_id in MEMORY_EXCLUDE_IDS:
         return {"error": "excluded"}
 
+    if action == "list":
+        own = [s.id for s in await memory_store.subjects() if s.user_id == user_id]
+        facts = await memory_store.facts(own, ("active", "disputed"))
+        return {"facts": [{"fact_id": f.id, "text": f.text} for f in facts]}
+
     text = " ".join(text.split()) if isinstance(text, str) else ""
     needs_text, needs_id = action in ("add", "update"), action in ("update", "forget")
     if (not (needs_text or needs_id) or (needs_text and not 0 < len(text) <= MAX_FACT_CHARS)
             or (needs_id and not isinstance(fact_id, int))):
         return {"error": "bad_arguments"}
+
+    others = [Subject(0, "member", name, [], other) for other, name in roster().items() if other != user_id]
+    if needs_text and find_mentioned(text, others):
+        return {"error": "about_others"}
 
     name = member_name(user_id, tool_context.get("first_name") or tool_context.get("username") or "Участник")
     done = await memory_store.set_own_fact(user_id, name, action, text, fact_id, int(time.time()))
@@ -52,12 +62,14 @@ UPDATE_MY_MEMORY_SCHEMA = {
             "Меняет то, что бот помнит о самом собеседнике. Вызывай, только когда он прямо просит запомнить, "
             "исправить или забыть что-то О СЕБЕ. О других людях память так не меняется: ответь, что учтёшь, "
             "если чат подтвердит. Не сохраняй здоровье, личную жизнь, деньги, адреса, телефоны, религию и "
-            "слова о войне: вежливо откажись. Ошибка chat_only — память работает только в основной беседе."
+            "слова о войне: вежливо откажись. Для update и forget нужен "
+            "номер записи: если его не видно среди известного о собеседнике, сначала вызови list. "
+            "Ошибка about_others — в тексте назван другой участник, такое не сохраняется. Ошибка chat_only — память работает только в основной беседе."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["add", "update", "forget"]},
+                "action": {"type": "string", "enum": ["list", "add", "update", "forget"]},
                 "text": {"type": "string", "description": "Факт в третьем лице, до 300 символов. Для add и update."},
                 "fact_id": {"type": "integer", "description": "Номер записи (#5 → 5). Для update и forget."},
             },

@@ -80,3 +80,19 @@ async def test_no_parallel_runs(parts):
     analyzer.run = slow
     await asyncio.gather(scheduler.run_once(), scheduler.run_once())
     assert peak == 1
+
+
+async def test_cleanup_failure_is_reported(parts):
+    scheduler, _, store, notify = parts
+    store.cleanup.side_effect = OSError("readonly")
+    await scheduler.run_once()
+    notify.assert_awaited_once()
+
+
+async def test_broken_store_does_not_stop_the_bot(parts, monkeypatch):
+    _, _, store, notify = parts
+    store.init.side_effect = OSError("readonly")
+    monkeypatch.setattr(ms, "MEMORY_ENABLED", True)
+    monkeypatch.setattr(ms, "memory_store", store)
+    assert await ms.start_memory_scheduler(object()) is None
+    notify.assert_awaited_once()

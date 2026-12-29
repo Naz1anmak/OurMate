@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from src.bot.services.birthday_service import birthday_service
-from src.bot.services.llm_service import LLMServiceError, request_json
+from src.bot.services.llm_service import LLMRejectedError, LLMServiceError, request_json
 from src.bot.services.memory.collector import member_name, roster
 from src.bot.services.memory.matching import find_mentioned
 from src.bot.services.memory.prompt import ANALYZE_SYSTEM, STATUS_NOTES
@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 CHUNK_CHARS = 40_000
 MAX_FACT_CHARS = 300
+# Меньше уже не делим: такой кусок проще пропустить, чем искать в нём одно сообщение.
+MIN_SPLIT = 20
 MAX_NAME_CHARS = 80
 FACT_KINDS = frozenset({"fact", "attitude", "joke", "style"})
 SUBJECT_KINDS = frozenset({"teacher", "person", "event", "topic"})
@@ -66,6 +68,14 @@ def _clean(value, limit: int) -> str | None:
     return value if 0 < len(value) <= limit else None
 
 
+def _is_id(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _one_of(value, allowed: frozenset[str]) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
 class MemoryAnalyzer:
     def __init__(self, store: MemoryStore = memory_store,
                  llm: Callable[[str, str], Awaitable[str]] = request_json,
@@ -83,9 +93,33 @@ class MemoryAnalyzer:
         """Разбирает накопленное. Сбой останавливает запуск: остаток дождётся следующего."""
         chunks = split_chunks(await self.store.pending(), self.chunk_limit)[:max_chunks]
         for number, chunk in enumerate(chunks, 1):
-            await self._process(chunk)
+            await self._process_or_split(chunk)
             logger.info("память: разобран кусок %s/%s, сообщений: %s", number, len(chunks), len(chunk))
         return len(chunks)
+
+    async def _process_or_split(self, chunk: list[RawMessage]) -> None:
+        """Кусок, с которым модель не справляется, делим и пропускаем только сбойную часть.
+
+        Если не удались две соседние части, дело не в сообщениях: бросаем ошибку сразу, не перебирая остальные.
+        """
+        try:
+            await self._process(chunk)
+            return
+        except (ValueError, LLMRejectedError):
+            if len(chunk) <= MIN_SPLIT:
+                raise
+        middle = len(chunk) // 2
+        failed, error = [], None
+        for part in (chunk[:middle], chunk[middle:]):
+            try:
+                await self._process_or_split(part)
+            except (ValueError, LLMRejectedError) as exc:
+                if failed or len(part) > MIN_SPLIT:
+                    raise
+                failed, error = part, exc
+        if failed:
+            logger.warning("память: пропущено сообщений: %s, модель не справилась: %s", len(failed), error)
+            await self.store.apply([], failed, failed[-1].ts)
 
     async def _process(self, chunk: list[RawMessage]) -> None:
         subjects = await self.store.subjects()
@@ -102,7 +136,7 @@ class MemoryAnalyzer:
         checked = self._check(ops, members, {f.id for f in facts if f.status != "forgotten"})
         if len(checked) < len(ops):
             logger.info("память: отброшено операций: %s из %s", len(ops) - len(checked), len(ops))
-        await self.store.apply(checked, [m.message_id for m in chunk], chunk[-1].ts)
+        await self.store.apply(checked, chunk, chunk[-1].ts)
 
     async def _ask(self, prompt: str) -> list:
         try:
@@ -147,7 +181,8 @@ class MemoryAnalyzer:
             when = datetime.fromtimestamp(m.ts, TIMEZONE).strftime("%d.%m.%Y %H:%M")
             target = by_id.get(m.reply_to_id)
             reply = f" → {target.name}" if target else ""
-            parts.append(f"[{when}] {m.name} ({m.user_id}){reply}: {m.text}")
+            # Одной строкой: переносом можно было бы подделать чужую реплику.
+            parts.append(" ".join(f"[{when}] {m.name} ({m.user_id}){reply}: {m.text}".split()))
         return "\n".join(parts)
 
     def _check(self, ops: list, members: dict[int, str], fact_ids: set[int]) -> list[dict]:
@@ -163,12 +198,16 @@ class MemoryAnalyzer:
             user_id = ref.get("user_id")
             if user_id is None:
                 name = _clean(ref.get("name"), MAX_NAME_CHARS)
-                if name is None or ref.get("kind") not in SUBJECT_KINDS or _name_key(name) in excluded:
+                if name is None or not _one_of(ref.get("kind"), SUBJECT_KINDS):
+                    return None
+                if any(_name_key(name) <= person for person in excluded):  # хватит и одной фамилии
                     return None
                 if _name_key(name) not in by_name:
                     return {"kind": ref["kind"], "name": name}
                 user_id = by_name[_name_key(name)]
-            if not isinstance(user_id, int) or user_id not in members or user_id in MEMORY_EXCLUDE_IDS:
+            if isinstance(user_id, str) and user_id.isdigit():
+                user_id = int(user_id)
+            if not _is_id(user_id) or user_id not in members or user_id in MEMORY_EXCLUDE_IDS:
                 return None
             return {"user_id": user_id, "name": members[user_id]}
 
@@ -177,12 +216,12 @@ class MemoryAnalyzer:
                 return None
             kind = op.get("op")
             if kind in ("confirm", "dispute", "remove", "update"):
-                if not isinstance(op.get("fact_id"), int) or op["fact_id"] not in fact_ids:
+                if not _is_id(op.get("fact_id")) or op["fact_id"] not in fact_ids:
                     return None
                 clean = {"op": kind, "fact_id": op["fact_id"]}
                 if kind == "update":
                     clean["text"] = _clean(op.get("text"), MAX_FACT_CHARS)
-            elif kind == "add" and op.get("kind") in FACT_KINDS:
+            elif kind == "add" and _one_of(op.get("kind"), FACT_KINDS):
                 clean = {"op": kind, "subject": subject(op.get("subject")), "kind": op["kind"],
                          "text": _clean(op.get("text"), MAX_FACT_CHARS)}
             elif kind == "alias":

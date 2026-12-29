@@ -24,6 +24,22 @@ def roster() -> dict[int, str]:
             if u.user_id and u.user_id not in MEMORY_EXCLUDE_IDS}
 
 
+async def collect_edit(message: Message) -> None:
+    """Память хранит исправленный текст."""
+    text = message.text or message.caption
+    if not MEMORY_ENABLED or message.chat.id != CHAT_ID or not text:
+        return
+    try:
+        await memory_store.edit_message(message.message_id, _marked(message, text))
+    except Exception:  # noqa: BLE001
+        logger.exception("память: правка сообщения не сохранена")
+
+
+def _marked(message: Message, text: str) -> str:
+    # Без пометки чужие слова припишутся тому, кто переслал.
+    return f"[переслано] {text}" if message.forward_origin else text
+
+
 async def collect(message: Message) -> None:
     """Никогда не бросает исключений: сбой памяти не должен мешать боту отвечать."""
     if not MEMORY_ENABLED or message.chat.id != CHAT_ID:
@@ -38,15 +54,13 @@ async def collect(message: Message) -> None:
     if not is_announcement and (in_topic or user.is_bot or message.sender_chat or user.id in MEMORY_EXCLUDE_IDS):
         return
 
-    if message.forward_origin:
-        text = f"[переслано] {text}"  # иначе чужие слова припишутся тому, кто переслал
     reply = message.reply_to_message
     raw = RawMessage(
         message_id=message.message_id,
         ts=int(message.date.timestamp()),
         user_id=user.id,
         name=member_name(user.id, user.full_name),
-        text=text,
+        text=_marked(message, text),
         reply_to_id=reply.message_id if reply else None,
     )
     try:

@@ -25,6 +25,10 @@ class LLMServiceError(Exception):
     """Ошибка при обращении к LLM API."""
 
 
+class LLMRejectedError(LLMServiceError):
+    """Модель не справилась именно с этим запросом: повтор того же не поможет, сеть ни при чём."""
+
+
 def accumulate_tool_calls(acc: dict, deltas: list) -> None:
     """Склеивает фрагменты tool_calls по index из стрим-дельт OpenAI-формата."""
     for d in deltas or []:
@@ -110,7 +114,8 @@ async def _complete(payload: dict, timeout_sec: float) -> str:
             async with session.post(API_URL, headers=API_HEADERS, json=payload) as resp:
                 body = await resp.text()
                 if resp.status != 200:
-                    raise LLMServiceError(f"LLM API returned {resp.status}. Body: {body[:500]}")
+                    error = LLMRejectedError if resp.status in (400, 422) else LLMServiceError
+                    raise error(f"LLM API returned {resp.status}. Body: {body[:500]}")
     except aiohttp.ClientError as exc:
         raise LLMServiceError(f"HTTP error while calling LLM: {exc}") from exc
     except asyncio.TimeoutError as exc:
@@ -123,12 +128,12 @@ async def _complete(payload: dict, timeout_sec: float) -> str:
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise LLMServiceError(f"Unexpected LLM response format: {exc}") from exc
     if choice.get("finish_reason") == "length":
-        raise LLMServiceError("LLM answer was cut off by the token limit")
+        raise LLMRejectedError("LLM answer was cut off by the token limit")
 
     # Отделяем мысли от основного ответа
     answer = content.split("</think>\n")[-1].strip()
     if not answer:
-        raise LLMServiceError("LLM returned an empty answer")
+        raise LLMRejectedError("LLM returned an empty answer")
     usage = data.get("usage") or {}
     logger.info("LLM: токены %s вход / %s выход", usage.get("prompt_tokens"), usage.get("completion_tokens"))
     return answer

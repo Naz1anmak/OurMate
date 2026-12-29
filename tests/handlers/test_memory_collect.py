@@ -54,7 +54,7 @@ async def test_forward_is_marked(store):
 
 async def test_edit_updates_text(store):
     await collector.collect(message())
-    await collector.collect(message(text="пока"))
+    await collector.collect_edit(message(text="пока"))
     assert [m.text for m in await store.pending()] == ["пока"]
 
 
@@ -82,6 +82,11 @@ async def test_announcement_goes_to_own_table(store):
     await collector.collect(message(is_topic_message=True, message_thread_id=TOPIC, text="Оплата до 15"))
     assert await store.pending() == []
     assert len(await store.search_announcements(["оплата"])) == 1
+
+
+async def test_edit_of_unknown_message_is_ignored(store):
+    await collector.collect_edit(message(text="пока"))
+    assert await store.pending() == []
 
 
 async def test_store_error_is_swallowed(store, monkeypatch):

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import aiosqlite
 
+from src.bot.services.memory.names import norm, surname
 from src.config.settings import MEMORY_DB_PATH, MEMORY_RAW_DAYS
 
 DAY = 86400
@@ -12,6 +13,8 @@ DAY = 86400
 SINGLE_FACT_DAYS = 400
 _PEOPLE = ("teacher", "person")
 MAX_FACTS_PER_SUBJECT = 25
+FRESH_DAYS = 30
+FRESH_SLOTS = 7
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
@@ -88,10 +91,6 @@ class Fact:
     status: str
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.casefold().replace("ё", "е").split()).rstrip(".!")
-
-
 def _subject(row: aiosqlite.Row) -> Subject:
     return Subject(row["id"], row["kind"], row["name"], json.loads(row["aliases"]), row["user_id"])
 
@@ -135,6 +134,13 @@ class MemoryStore:
     async def message_count(self) -> int:
         return (await self._fetch("SELECT COUNT(*) AS n FROM messages"))[0]["n"]
 
+    async def edit_message(self, message_id: int, text: str) -> None:
+        """Правка сохранённого. Удалённое чисткой не возвращаем, иначе его разберут второй раз."""
+        async with self._db() as db:
+            for table in ("messages", "announcements"):
+                await db.execute(f"UPDATE {table} SET text = ? WHERE message_id = ?", (text, message_id))
+            await db.commit()
+
     async def save_announcement(self, m: RawMessage) -> None:
         async with self._db() as db:
             await db.execute(
@@ -150,12 +156,12 @@ class MemoryStore:
 
     async def search_announcements(self, words: Iterable[str], limit: int = 5) -> list[RawMessage]:
         """Объявления с любым из слов: сначала те, где совпало больше, потом свежие."""
-        needles = [_norm(w) for w in words if _norm(w)]
+        needles = [norm(w) for w in words if norm(w)]
         # LIKE в SQLite не понимает регистр кириллицы, а объявлений единицы в месяц — ищем в Python.
         rows = await self._fetch("SELECT * FROM announcements")
         scored = []
         for row in rows:
-            score = sum(n in _norm(row["text"]) for n in needles)
+            score = sum(n in norm(row["text"]) for n in needles)
             if score:
                 scored.append((score, row["ts"], _raw(row)))
         scored.sort(key=lambda item: item[:2], reverse=True)
@@ -179,8 +185,11 @@ class MemoryStore:
             f"AND status IN ({_marks(statuses)}) ORDER BY id", [*subject_ids, *statuses])
         return [Fact(**dict(r)) for r in rows]
 
-    async def apply(self, ops: list[dict], message_ids: Collection[int], now_ts: int) -> None:
-        """Применяет проверенные операции анализа и отмечает сообщения разобранными: всё или ничего."""
+    async def apply(self, ops: list[dict], messages: Collection[RawMessage], now_ts: int) -> None:
+        """Применяет проверенные операции анализа и отмечает сообщения разобранными: всё или ничего.
+
+        Сообщение, которое исправили во время анализа, остаётся на следующий раз.
+        """
         async with self._db() as db:
             db.row_factory = aiosqlite.Row
             touched = set()
@@ -195,9 +204,9 @@ class MemoryStore:
                 else:
                     await self._change_fact(db, op, now_ts)
             for subject_id in touched:
-                await self._enforce_cap(db, subject_id)
-            await db.executemany("UPDATE messages SET processed = 1 WHERE message_id = ?",
-                                 [(i,) for i in message_ids])
+                await self._enforce_cap(db, subject_id, now_ts)
+            await db.executemany("UPDATE messages SET processed = 1 WHERE message_id = ? AND text = ?",
+                                 [(m.message_id, m.text) for m in messages])
             await db.commit()
 
     async def _ensure_subject(self, db, ref: dict) -> int:
@@ -209,17 +218,19 @@ class MemoryStore:
             row = await (await db.execute("SELECT id FROM subjects WHERE user_id = ?", (user_id,))).fetchone()
             return row["id"]
 
-        wanted = _norm(ref["name"])
+        wanted = norm(ref["name"])
         others = [_subject(r) for r in
                   await (await db.execute("SELECT * FROM subjects WHERE user_id IS NULL ORDER BY id")).fetchall()]
         for subject in others:
-            if wanted in {_norm(n) for n in (subject.name, *subject.aliases)}:
+            if wanted == norm(subject.name):
                 return subject.id
+        by_alias = [s for s in others if wanted in map(norm, s.aliases)]
+        # Прозвище подходит, пока не появился однофамилец: тогда непонятно, о ком речь.
+        if len(by_alias) == 1 and not any(
+                surname(s.name) == wanted for s in others if s.id != by_alias[0].id):
+            return by_alias[0].id
         if ref["kind"] in _PEOPLE:
-            # «Сидоров» и «Сидоров Пётр Ильич» — один человек, если подходит ровно один.
-            words = set(wanted.split())
-            same = [s for s in others if s.kind in _PEOPLE
-                    and (words <= set(_norm(s.name).split()) or words >= set(_norm(s.name).split()))]
+            same = [s for s in others if s.kind in _PEOPLE and self._same_person(s, wanted)]
             if len(same) == 1:
                 known = same[0]
                 full, short = sorted((known.name, ref["name"]), key=len, reverse=True)
@@ -229,10 +240,19 @@ class MemoryStore:
         cur = await db.execute("INSERT INTO subjects (kind, name) VALUES (?, ?)", (ref["kind"], ref["name"]))
         return cur.lastrowid
 
+    @staticmethod
+    def _same_person(subject: Subject, wanted: str) -> bool:
+        """«Сидоров» и «Сидоров Пётр Ильич» — один человек. По одному имени или отчеству не судим."""
+        known, new = set(norm(subject.name).split()), set(wanted.split())
+        short, full = (new, subject.name) if len(new) < len(known) else (known, wanted)
+        if not (new <= known or known <= new):
+            return False
+        return len(short) > 1 or short == {surname(full)}
+
     async def _add_alias(self, db, subject_id: int, alias: str) -> None:
         row = await (await db.execute("SELECT * FROM subjects WHERE id = ?", (subject_id,))).fetchone()
         subject = _subject(row)
-        if _norm(alias) in {_norm(n) for n in (subject.name, *subject.aliases)}:
+        if norm(alias) in {norm(n) for n in (subject.name, *subject.aliases)}:
             return
         await db.execute("UPDATE subjects SET aliases = ? WHERE id = ?",
                          (json.dumps([*subject.aliases, alias], ensure_ascii=False), subject_id))
@@ -240,7 +260,7 @@ class MemoryStore:
     async def _add_fact(self, db, subject_id: int, kind: str, text: str, now_ts: int, source: str = "chat") -> None:
         rows = await (await db.execute("SELECT id, text, status FROM facts WHERE subject_id = ?",
                                        (subject_id,))).fetchall()
-        same = next((r for r in rows if _norm(r["text"]) == _norm(text)), None)
+        same = next((r for r in rows if norm(r["text"]) == norm(text)), None)
         if same is None:
             await db.execute(
                 "INSERT INTO facts (subject_id, kind, text, first_seen, last_seen, source) VALUES (?, ?, ?, ?, ?, ?)",
@@ -267,11 +287,16 @@ class MemoryStore:
         else:
             raise ValueError(f"неизвестная операция памяти: {op['op']}")
 
-    async def _enforce_cap(self, db, subject_id: int) -> None:
-        await db.execute(
-            "DELETE FROM facts WHERE id IN (SELECT id FROM facts WHERE subject_id = ? AND source != 'self' "
-            "AND status != 'forgotten' ORDER BY hits DESC, last_seen DESC, id DESC LIMIT -1 OFFSET ?)",
-            (subject_id, MAX_FACTS_PER_SUBJECT))
+    async def _enforce_cap(self, db, subject_id: int, now_ts: int) -> None:
+        """Лишнее вытесняется, но часть мест держим для свежего: иначе новое не успеет подтвердиться."""
+        rows = await (await db.execute(
+            "SELECT id, first_seen FROM facts WHERE subject_id = ? AND source != 'self' AND status != 'forgotten' "
+            "ORDER BY hits DESC, last_seen DESC, id DESC", (subject_id,))).fetchall()
+        fresh = [r["id"] for r in rows if r["first_seen"] > now_ts - FRESH_DAYS * DAY]
+        settled = [r["id"] for r in rows if r["id"] not in set(fresh)]
+        keep = settled[:MAX_FACTS_PER_SUBJECT - min(len(fresh), FRESH_SLOTS)]
+        keep += fresh[:MAX_FACTS_PER_SUBJECT - len(keep)]
+        await db.executemany("DELETE FROM facts WHERE id = ?", [(r["id"],) for r in rows if r["id"] not in set(keep)])
 
     async def set_own_fact(self, user_id: int, name: str, action: str, text: str | None,
                            fact_id: int | None, now_ts: int) -> bool:

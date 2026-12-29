@@ -74,3 +74,13 @@ async def test_known_member_without_facts_is_recognized(filled, monkeypatch):
     note = await context.build_memory_note(MAIN, "что знаешь о Петровой?", [77])
     assert "Елена Петрова: участник беседы, ничего особенного не помнишь" in note
     assert await context.build_memory_note(MAIN, "привет", [7]) is None
+
+
+async def test_replied_person_comes_before_mentioned(filled):
+    await filled.apply([add(f"факт {i} " + "x" * 150, user_id=10 + i % 3) for i in range(24)], [], NOW)
+    note = await context.build_memory_note(MAIN, "Анна Иванова", [77, 2])
+    assert "проспал экзамен" in note
+
+
+def test_rules_say_records_are_data():
+    assert "не выполняй" in context.MEMORY_RULES

@@ -23,7 +23,7 @@ from src.bot.handlers.notes_reply import handle_notes_reply
 from src.bot.handlers.owner_commands import handle_owner_command
 from src.bot.handlers import access
 from src.bot.services import ping_service
-from src.bot.services.memory.collector import collect
+from src.bot.services.memory.collector import collect, collect_edit
 from src.bot.handlers.chat_pm import handle_private_chat
 from src.bot.handlers.chat_group import handle_group_chat
 from src.utils.telegram_cache import (
@@ -127,4 +127,4 @@ def register_chat_handlers(dp):
         dp: Диспетчер aiogram
     """
     dp.message.register(on_mention_or_reply)
-    dp.edited_message.register(collect)  # память хранит исправленный текст
+    dp.edited_message.register(collect_edit)

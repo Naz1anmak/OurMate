@@ -22,6 +22,7 @@ async def test_group_reply_gets_note(monkeypatch):
     await chat_group.handle_group_chat(_message(-100, reply), "@bot", 42, None, None)
     chat_id, text, people = note.await_args.args
     assert chat_id == -100 and "Котова" in text and "проспал" in text and people == [1, 2]
+    assert "Анна" not in text   # подпись автора не считается упоминанием
     assert {"role": "system", "content": "ПАМЯТЬ"} in flow.await_args.args[1]
 
 

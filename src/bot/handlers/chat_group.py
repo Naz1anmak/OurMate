@@ -80,6 +80,7 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
     first_name = get_first_name_by_user_id(message.from_user.id, birthday_service.users)
     existing_context = context_service.get_context(chat_id)
     has_context = bool(existing_context)
+    asked_text = text_for_llm
     text_for_llm = label_group_speaker(text_for_llm, first_name or user_name)
     llm_input_text = build_group_llm_input(message, text_for_llm, bot_id)
     messages = build_llm_messages(chat_id, llm_input_text)
@@ -100,7 +101,7 @@ async def handle_group_chat(message: Message, bot_username: str, bot_id: int, ct
     replied_text = (message.reply_to_message.text or message.reply_to_message.caption or "") \
         if message.reply_to_message else ""
     people = [message.from_user.id, *(u["user_id"] for u in [reply_user, *mentioned_users] if u)]
-    if memory_note := await build_memory_note(chat_id, f"{text_for_llm}\n{replied_text}", people):
+    if memory_note := await build_memory_note(chat_id, f"{asked_text}\n{replied_text}", people):
         messages = inject_system_note(messages, memory_note)
 
     tool_context = {

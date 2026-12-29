@@ -48,7 +48,11 @@ class MemoryScheduler:
             except Exception as exc:  # noqa: BLE001 — сбой анализа не должен ронять бота
                 logger.exception("память: анализ не удался")
                 await notify_owner_error(self.bot, exc, context="Анализ беседы для памяти")
-            await self.store.cleanup(int(time.time()))
+            try:
+                await self.store.cleanup(int(time.time()))
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("память: чистка не удалась")
+                await notify_owner_error(self.bot, exc, context="Чистка памяти беседы")
 
     def stop(self) -> None:
         self.scheduler.shutdown(wait=False)
@@ -59,5 +63,10 @@ async def start_memory_scheduler(bot: Bot) -> MemoryScheduler | None:
         logger.info("Память беседы выключена (MEMORY_ENABLED=false)")
         return None
     scheduler = MemoryScheduler(bot, MemoryAnalyzer(memory_store), memory_store)
-    await scheduler.start()
+    try:
+        await scheduler.start()
+    except Exception as exc:  # noqa: BLE001 — например, база скопирована с чужим владельцем
+        logger.exception("память: не запустилась, бот работает без ночного анализа")
+        await notify_owner_error(bot, exc, context="Запуск памяти беседы")
+        return None
     return scheduler
