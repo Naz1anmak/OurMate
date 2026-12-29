@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from src.bot.scheduler.pinned_schedule_scheduler import PinnedScheduleScheduler
     from src.bot.scheduler.reminder_scheduler import ReminderScheduler
     from src.bot.tools.registry import ToolRegistry
+    from src.bot.services.interject.service import Interjector
     from src.bot.services.schedule_refresher import ScheduleRefresher
 
 
@@ -18,3 +19,5 @@ class AppContext:
     pinned_scheduler: PinnedScheduleScheduler
     # None — автообновление расписания выключено в настройках.
     schedule_refresher: ScheduleRefresher | None = None
+    # None — влезание в разговор выключено.
+    interjector: Interjector | None = None
