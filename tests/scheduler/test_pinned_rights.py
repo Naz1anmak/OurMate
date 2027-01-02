@@ -67,3 +67,17 @@ async def test_owner_unreachable_is_not_fatal(sched):
     sched.bot.send_message.side_effect = send
     await sched.update_now()
     assert ps._load_pinned_id(ps.PINNED_SCHEDULE_MESSAGE_FILE) == 50
+
+
+@pytest.mark.asyncio
+async def test_unknown_schedule_keeps_pin(monkeypatch, tmp_path):
+    """Расписание ещё ни разу не скачалось: это не «пар нет», закреп остаётся."""
+    path = tmp_path / "id.txt"
+    path.write_text("5 pinned")
+    monkeypatch.setattr(ps, "PINNED_SCHEDULE_MESSAGE_FILE", path)
+    monkeypatch.setattr(ps, "_build_pinned_text", lambda: None)
+    monkeypatch.setattr(ps.schedule_service, "known_groups", frozenset({""}))
+    bot = AsyncMock()
+    await ps.PinnedScheduleScheduler(bot).update_now()
+    bot.delete_message.assert_not_called()
+    assert path.read_text() == "5 pinned"

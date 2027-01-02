@@ -45,6 +45,9 @@ class ScheduleClient:
                         if resp.status != 200:
                             raise ScheduleError(f"HTTP {resp.status} от API расписания (без retry)")
                         data = await resp.json()
+                        # О своём сбое портал сообщает с кодом 200; без проверки он выглядит как неделя без пар.
+                        if data.get("error"):
+                            raise ScheduleError(f"портал: {data.get('text') or 'ошибка без описания'}")
                         return self._flatten(data)
             except ScheduleError as exc:
                 last_exc = exc

@@ -96,6 +96,10 @@ class PinnedScheduleScheduler:
 
         pinned_id = _load_pinned_id(PINNED_SCHEDULE_MESSAGE_FILE)
 
+        if text is None and schedule_service.known_groups == frozenset({""}):
+            logger.info("Закреп расписания: расписание ещё не скачано, закреп не трогаем")
+            return
+
         if text is None:
             # Нет будущих пар — удаляем сообщение, если было
             if pinned_id is not None:

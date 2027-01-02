@@ -61,3 +61,22 @@ async def test_fetch_week_sends_named_user_agent():
     assert "Mozilla/5.0" in headers["User-Agent"]
     assert "aiohttp" not in headers["User-Agent"]
     assert headers["Accept"].startswith("application/json")
+
+
+@pytest.mark.asyncio
+async def test_portal_error_inside_ok_answer_is_a_failure():
+    """Портал сообщает о сбое с кодом 200: принять это за пустую неделю — объявить все пары отменёнными."""
+    client = ScheduleClient(base_url="https://schedule.example", faculty_id=125, timeout=5)
+    with aioresponses() as m:
+        m.get("https://schedule.example/api/v1/ruz/scheduler/99000?date=2026-05-25",
+              payload={"error": True, "text": "Ошибка получения данных"}, repeat=True)
+        with pytest.raises(ScheduleError, match="Ошибка получения данных"):
+            await client.fetch_week(99000, date(2026, 5, 25))
+
+
+@pytest.mark.asyncio
+async def test_week_without_lessons_is_not_a_failure():
+    client = ScheduleClient(base_url="https://schedule.example", faculty_id=125, timeout=5)
+    with aioresponses() as m:
+        m.get("https://schedule.example/api/v1/ruz/scheduler/99000?date=2026-05-25", payload={"days": []})
+        assert await client.fetch_week(99000, date(2026, 5, 25)) == []
